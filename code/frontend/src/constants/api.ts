@@ -8,6 +8,8 @@ export const API_ENDPOINTS = {
   },
   QUIZ: {
     BY_SUBJECT: (subjectId: string | number) => `/quiz/subject/${subjectId}`,
+    CHAPTERS_BY_SUBJECT: (subjectId: string | number) =>
+      `/quiz/subject/${subjectId}/chapters`,
     DETAIL: (quizId: string | number) => `/quiz/${quizId}`,
     SUBMIT: (quizId: string | number) => `/quiz/${quizId}/submit`,
     GENERATE: '/quiz/generate-ai-quiz',

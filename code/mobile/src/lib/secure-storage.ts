@@ -21,6 +21,12 @@ const FALLBACK_OPTIONS: SecureStore.SecureStoreOptions = {
 
 const LEGACY_OPTIONS: SecureStore.SecureStoreOptions = {};
 
+const ALIAS_SLOTS: { tag: string; options: SecureStore.SecureStoreOptions }[] = [
+  { tag: 'v2', options: PRIMARY_OPTIONS },
+  { tag: 'v3', options: FALLBACK_OPTIONS },
+  { tag: 'v1', options: LEGACY_OPTIONS },
+];
+
 // Single global FIFO queue across authStore + themeStore so Android KeyStore
 // never sees concurrent AES-GCM cipher/alias creation calls on startup or login.
 let secureStoreQueue: Promise<unknown> = Promise.resolve();
@@ -32,9 +38,9 @@ export function getStorageDiagnostic(): string {
 
 function formatErr(err: unknown): string {
   if (err instanceof Error && err.message) {
-    return err.message.slice(0, 90);
+    return err.message.replace(/\s+/g, ' ').trim().slice(0, 90);
   }
-  return String(err).slice(0, 90);
+  return String(err).replace(/\s+/g, ' ').trim().slice(0, 90);
 }
 
 function enqueueSecureOp<T>(op: () => Promise<T>): Promise<T> {
@@ -49,22 +55,37 @@ function enqueueSecureOp<T>(op: () => Promise<T>): Promise<T> {
 async function tryGetWithOptions(
   key: string,
   options: SecureStore.SecureStoreOptions,
-): Promise<string | null> {
+): Promise<{ value: string | null; error?: string }> {
+  let asyncErr: string | undefined;
   try {
     const val = await SecureStore.getItemAsync(key, options);
-    if (val !== null) return val;
-  } catch {
-    // Fall through to sync API
+    if (val !== null) return { value: val };
+  } catch (err) {
+    asyncErr = formatErr(err);
   }
+
+  let syncErr: string | undefined;
   try {
     if (typeof SecureStore.getItem === 'function') {
       const syncVal = SecureStore.getItem(key, options);
-      if (syncVal !== null) return syncVal;
+      if (syncVal !== null) return { value: syncVal };
     }
-  } catch {
-    // Ignore and let caller try next alias
+  } catch (err) {
+    syncErr = formatErr(err);
   }
-  return null;
+
+  const combinedErr = asyncErr || syncErr;
+  if (combinedErr) {
+    // Self-heal corrupted KeyStore entry (e.g. HyperOS/MIUI BadPadding/invalidated key)
+    try {
+      await SecureStore.deleteItemAsync(key, options);
+    } catch {
+      // Ignore cleanup failures
+    }
+    return { value: null, error: combinedErr };
+  }
+
+  return { value: null };
 }
 
 async function trySetAndVerify(
@@ -112,24 +133,23 @@ export async function secureGet(key: string): Promise<string | null> {
     return webMemoryFallback.get(key) ?? null;
   }
   return enqueueSecureOp(async () => {
-    const fromPrimary = await tryGetWithOptions(key, PRIMARY_OPTIONS);
-    if (fromPrimary !== null) {
-      lastStorageDiagnostic = 'OK:v2-read';
-      return fromPrimary;
+    let firstErr: string | undefined;
+    for (const slot of ALIAS_SLOTS) {
+      const res = await tryGetWithOptions(key, slot.options);
+      if (res.value !== null) {
+        lastStorageDiagnostic = `OK:${slot.tag}-read`;
+        return res.value;
+      }
+      if (res.error && !firstErr) {
+        firstErr = `${slot.tag}:${res.error}`;
+      }
     }
 
-    const fromFallback = await tryGetWithOptions(key, FALLBACK_OPTIONS);
-    if (fromFallback !== null) {
-      lastStorageDiagnostic = 'OK:v3-read';
-      return fromFallback;
+    if (firstErr) {
+      lastStorageDiagnostic = `READ_ERR:${firstErr}`;
+    } else if (lastStorageDiagnostic === 'init') {
+      lastStorageDiagnostic = 'EMPTY';
     }
-
-    const fromLegacy = await tryGetWithOptions(key, LEGACY_OPTIONS);
-    if (fromLegacy !== null) {
-      lastStorageDiagnostic = 'OK:legacy-read';
-      return fromLegacy;
-    }
-
     return null;
   });
 }
@@ -141,16 +161,27 @@ export async function secureSet(key: string, value: string): Promise<boolean> {
     return true;
   }
   return enqueueSecureOp(async () => {
-    const primary = await trySetAndVerify(key, value, PRIMARY_OPTIONS, 'v2');
-    if (primary.ok) return true;
+    let firstErr: string | undefined;
+    for (const slot of ALIAS_SLOTS) {
+      const result = await trySetAndVerify(key, value, slot.options, slot.tag);
+      if (result.ok) {
+        // Remove stale copies from higher-priority aliases that failed so reads stay consistent
+        for (const other of ALIAS_SLOTS) {
+          if (other.tag === slot.tag) break;
+          try {
+            await SecureStore.deleteItemAsync(key, other.options);
+          } catch {
+            // Ignore cleanup errors
+          }
+        }
+        return true;
+      }
+      if (result.error && !firstErr) {
+        firstErr = `${slot.tag}:${result.error}`;
+      }
+    }
 
-    const fallback = await trySetAndVerify(key, value, FALLBACK_OPTIONS, 'v3');
-    if (fallback.ok) return true;
-
-    const legacy = await trySetAndVerify(key, value, LEGACY_OPTIONS, 'v1');
-    if (legacy.ok) return true;
-
-    lastStorageDiagnostic = `ERR:${primary.error || fallback.error || legacy.error || 'unknown'}`;
+    lastStorageDiagnostic = `WRITE_ERR:${firstErr || 'unknown'}`;
     return false;
   });
 }
@@ -161,9 +192,9 @@ export async function secureDelete(key: string): Promise<void> {
     return;
   }
   await enqueueSecureOp(async () => {
-    for (const opts of [PRIMARY_OPTIONS, FALLBACK_OPTIONS, LEGACY_OPTIONS]) {
+    for (const slot of ALIAS_SLOTS) {
       try {
-        await SecureStore.deleteItemAsync(key, opts);
+        await SecureStore.deleteItemAsync(key, slot.options);
       } catch {
         // Ignore cleanup errors for absent aliases
       }

@@ -27,6 +27,7 @@ import {
   buildRandomizedFullExamQuestions,
   calculateDurationFromQuestionCount,
   evaluateAndCorrectQuestion,
+  normalizeVietnameseText,
 } from './quiz-random-generator.helper';
 
 interface UserContext {
@@ -61,7 +62,7 @@ export class QuizService {
 
     this.llm = createChatModelAdapter({
       temperature: 0.2,
-      maxOutputTokens: 2048,
+      maxOutputTokens: 4096,
     });
   }
 
@@ -187,6 +188,51 @@ export class QuizService {
     return quizzes.map((q) => this.sanitizeQuizForStudent(q, user));
   }
 
+  async getChaptersBySubject(subjectId: string, user?: UserContext) {
+    const courseWhere: Prisma.CourseWhereInput = { subjectId };
+    if (user?.role !== Role.ADMIN && user?.schoolId) {
+      courseWhere.OR = [{ schoolId: user.schoolId }, { schoolId: null }];
+    }
+
+    const courses = await this.prisma.course.findMany({
+      where: courseWhere,
+      include: {
+        lessons: {
+          orderBy: { order: 'asc' },
+          select: { id: true, title: true, order: true },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const flatLessons = courses.flatMap((c) =>
+      c.lessons.map((l) => ({
+        id: l.id,
+        title: l.title,
+        order: l.order,
+        courseId: c.id,
+        courseTitle: c.title,
+        isAdvanced:
+          /nâng cao|bồi dưỡng|chuyên đề nâng cao/i.test(l.title || '') ||
+          /nâng cao|bồi dưỡng/i.test(c.title || ''),
+      })),
+    );
+
+    const coreLessons = flatLessons.filter((l) => !l.isAdvanced);
+    const hk1Cutoff = Math.ceil(coreLessons.length / 2);
+    const hk1Ids = new Set(coreLessons.slice(0, hk1Cutoff).map((l) => l.id));
+
+    return flatLessons.map((l) => ({
+      id: l.id,
+      title: l.title,
+      order: l.order,
+      courseId: l.courseId,
+      courseTitle: l.courseTitle,
+      isAdvanced: l.isAdvanced,
+      semester: l.isAdvanced ? 0 : hk1Ids.has(l.id) ? 1 : 2,
+    }));
+  }
+
   async findBySubject(subjectId: string, user?: UserContext) {
     const where: Prisma.QuizWhereInput = { subjectId };
     if (user?.role === Role.STUDENT) {
@@ -302,7 +348,9 @@ export class QuizService {
     grade: number;
     topic?: string;
     lessons: { title: string; content: string | null }[];
+    excludedChapterTitles?: string[];
     batchSize?: number;
+    strictScope?: boolean;
   }): Promise<
     {
       content: string;
@@ -311,25 +359,54 @@ export class QuizService {
       explanation: string;
     }[]
   > {
-    const { subjectName, grade, topic, lessons, batchSize = 6 } = params;
+    const {
+      subjectName,
+      grade,
+      topic,
+      lessons,
+      excludedChapterTitles = [],
+      batchSize = 6,
+      strictScope = false,
+    } = params;
     const contextSnippet = lessons
-      .slice(0, 4)
-      .map((l) => `${l.title}:\n${l.content || ''}`)
+      .slice(0, strictScope ? 12 : 4)
+      .map((l) => `### ${l.title}\n${l.content || ''}`)
       .join('\n\n')
-      .substring(0, 2500);
+      .substring(0, strictScope ? 4500 : 2500);
+
+    const selectedChaptersList = lessons.map((l) => `- ${l.title}`).join('\n');
+    const strictRuleBlock = strictScope
+      ? [
+          `PHẠM VI BẮT BUỘC — CHỈ ĐƯỢC RA CÂU HỎI THUỘC CÁC CHƯƠNG/BÀI SAU:`,
+          selectedChaptersList,
+          excludedChapterTitles.length > 0
+            ? `TUYỆT ĐỐI KHÔNG ra bất kỳ câu hỏi nào thuộc các chương KHÔNG được chọn sau: ${excludedChapterTitles.slice(0, 8).join('; ')}.`
+            : '',
+          `Mọi câu hỏi (cả Trắc nghiệm lẫn Tự luận) phải bám sát 100% kiến thức của đúng các chương đã chọn ở trên.`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+
+    const essayQuota = Math.max(1, Math.round(batchSize * 0.25));
+    const mcQuota = Math.max(1, batchSize - essayQuota);
 
     const prompt = [
-      `Bạn là giáo viên bộ môn ${subjectName} lớp ${grade} tại Việt Nam.`,
-      `Dựa vào tài liệu học tập dưới đây, hãy sáng tạo ${batchSize} câu hỏi MỚI hoàn toàn (gồm cả câu Trắc nghiệm 4 lựa chọn và câu Tự luận ngắn, có đủ mức độ từ Nhận biết - Dễ, Thông hiểu - Trung bình đến Vận dụng cao - Khó)${topic ? ` tập trung vào chủ đề "${topic}"` : ''}.`,
+      `Bạn là giáo viên bộ môn ${subjectName} lớp ${grade} tại Việt Nam (chương trình GDPT 2018 - Kết nối tri thức).`,
+      strictRuleBlock,
+      `Dựa vào tài liệu học tập dưới đây, hãy sáng tạo ${batchSize} câu hỏi MỚI hoàn toàn gồm ${mcQuota} câu Trắc nghiệm 4 lựa chọn và ${essayQuota} câu Tự luận ngắn, phân bổ đủ 4 mức độ (Mức 1: Nhận biết - Dễ, Mức 2: Thông hiểu - Trung bình, Mức 3: Vận dụng - Khá, Mức 4: Vận dụng cao - Khó)${topic ? ` tập trung vào "${topic}"` : ''}.`,
       `Tài liệu tham khảo:\n"""\n${contextSnippet || `Chương trình ${subjectName} lớp ${grade} GDPT 2018`}\n"""`,
-      `Trả về duy nhất mảng JSON thuần túy theo đúng schema:`,
-      `[{"content": "[Mức 2: Thông hiểu - Trung bình] [Trắc nghiệm] Nội dung câu hỏi...", "options": ["A", "B", "C", "D"], "correctOption": "A", "explanation": "Giải thích chi tiết..."}, {"content": "[Mức 4: Vận dụng cao - Khó] [Tự luận] Câu hỏi tự luận...", "options": [], "correctOption": "Đáp án/Lời giải chuẩn", "explanation": "Hướng dẫn các bước giải..."}]`,
-    ].join('\n');
+      `Trả về duy nhất mảng JSON thuần túy (tiếng Việt chuẩn, không markdown thừa) theo đúng schema:`,
+      `[{"content": "[Mức 2: Thông hiểu - Trung bình] [Trắc nghiệm] Nội dung câu hỏi...", "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"], "correctOption": "Phương án A", "explanation": "Giải thích chi tiết..."}, {"content": "[Mức 4: Vận dụng cao - Khó] [Tự luận] Câu hỏi tự luận...", "options": [], "correctOption": "Đáp án/Lời giải chuẩn", "explanation": "Hướng dẫn các bước giải..."}]`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     try {
       const llmCall = this.llm.invoke(prompt);
+      const timeoutMs = strictScope ? 24000 : 12000;
       const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('LLM timeout')), 12000),
+        setTimeout(() => reject(new Error('LLM timeout')), timeoutMs),
       );
       const response = await Promise.race([llmCall, timeoutPromise]);
       const contentStr =
@@ -367,7 +444,7 @@ export class QuizService {
   /**
    * Tạo đề luyện tập ngẫu nhiên mới (30 - 50 câu, gồm cả Trắc nghiệm & Tự luận,
    * phân hóa 4 mức độ từ Dễ -> Khó, thời gian tự động 30 - 60 phút theo số lượng câu).
-   * Mỗi lần bấm tạo là một đề mới khác nhau và được lưu lại trong DB để học sinh xem lại lịch sử.
+   * Hỗ trợ lọc chặt theo danh sách chương/bài học (lessonIds) mà học sinh chọn (1, 2 hoặc nhiều chương).
    */
   async generateRandomPracticeExam(dto: GenerateQuizDto, user?: UserContext) {
     let subjectId = dto.subjectId || null;
@@ -409,18 +486,60 @@ export class QuizService {
 
     const duration = calculateDurationFromQuestionCount(resolvedNumQuestions);
 
-    // Lấy toàn bộ bài học (lessons) và câu hỏi sẵn có của môn học này
+    // Lấy toàn bộ bài học (chương) của môn học trong phạm vi trường của học sinh
     const courses = await this.prisma.course.findMany({
       where: {
         ...(subjectId ? { subjectId } : { grade }),
-        ...(schoolId ? { schoolId } : {}),
+        ...(schoolId ? { OR: [{ schoolId }, { schoolId: null }] } : {}),
       },
       include: {
         lessons: { orderBy: { order: 'asc' } },
       },
+      orderBy: { createdAt: 'asc' },
     });
 
-    const lessons = courses.flatMap((c) => c.lessons);
+    const allLessons = courses.flatMap((c) => c.lessons);
+    const requestedLessonIds = Array.isArray(dto.lessonIds)
+      ? Array.from(
+          new Set(dto.lessonIds.map((id) => String(id).trim()).filter(Boolean)),
+        )
+      : [];
+
+    let selectedLessons = allLessons;
+    let unselectedLessons: typeof allLessons = [];
+    let isScoped = false;
+
+    if (requestedLessonIds.length > 0 && allLessons.length > 0) {
+      const requestedSet = new Set(requestedLessonIds);
+      const matched = allLessons.filter((l) => requestedSet.has(l.id));
+      if (matched.length > 0 && matched.length < allLessons.length) {
+        selectedLessons = matched;
+        unselectedLessons = allLessons.filter((l) => !requestedSet.has(l.id));
+        isScoped = true;
+      } else if (matched.length > 0) {
+        // Student explicitly selected all chapters of the subject
+        selectedLessons = matched;
+      }
+    } else if (dto.topic?.trim() && allLessons.length > 0) {
+      // Backward compatibility: filter lessons by free-text topic keywords
+      const normTopic = normalizeVietnameseText(dto.topic.trim());
+      const topicTerms = normTopic
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 2);
+      const matched = allLessons.filter((l) => {
+        const hay = normalizeVietnameseText(`${l.title} ${l.content || ''}`);
+        return topicTerms.some((term) => hay.includes(term));
+      });
+      if (matched.length > 0 && matched.length < allLessons.length) {
+        const matchedIds = new Set(matched.map((m) => m.id));
+        selectedLessons = matched;
+        unselectedLessons = allLessons.filter((l) => !matchedIds.has(l.id));
+        isScoped = true;
+      } else {
+        isScoped = true;
+      }
+    }
 
     const existingQuestions = await this.prisma.quizQuestion.findMany({
       where: {
@@ -430,7 +549,7 @@ export class QuizService {
           ...(schoolId ? { OR: [{ schoolId }, { schoolId: null }] } : {}),
         },
       },
-      take: 80,
+      take: 100,
     });
 
     const seedQuestions = existingQuestions
@@ -445,21 +564,37 @@ export class QuizService {
       })
       .filter((q) => q.options.length >= 2);
 
-    // Gọi trực tiếp mô hình AI (Qwen3-8B / Gemini) để sinh thêm câu hỏi mới từ tài liệu RAG
+    const selectedChapterTitles = selectedLessons.map((l) => l.title);
+    const scopeTopicLabel = isScoped
+      ? selectedChapterTitles.length > 0
+        ? selectedChapterTitles.join(' • ')
+        : dto.topic?.trim() || ''
+      : dto.topic?.trim() || '';
+
+    // Gọi trực tiếp mô hình AI sinh câu hỏi MỚI bám chặt đúng các chương đã chọn
+    const llmBatchSize = isScoped
+      ? Math.min(18, Math.max(12, Math.ceil(resolvedNumQuestions * 0.45)))
+      : 6;
     const liveAiQuestions = await this.generateFreshQuestionsViaLlm({
       subjectName,
       grade,
-      topic: dto.topic,
-      lessons,
-      batchSize: 6,
+      topic: scopeTopicLabel || undefined,
+      lessons: selectedLessons,
+      excludedChapterTitles: unselectedLessons.map((l) => l.title),
+      batchSize: llmBatchSize,
+      strictScope: isScoped,
     });
 
     const generatedQuestions = buildRandomizedFullExamQuestions({
       subjectName,
       grade,
       numQuestions: resolvedNumQuestions,
-      seedQuestions: [...liveAiQuestions, ...seedQuestions],
-      lessons,
+      priorityAiQuestions: liveAiQuestions,
+      seedQuestions,
+      lessons: selectedLessons,
+      unselectedLessons,
+      strictScope: isScoped,
+      topic: scopeTopicLabel || undefined,
     });
 
     const examCode = Math.floor(1000 + Math.random() * 9000);
@@ -470,11 +605,28 @@ export class QuizService {
       (q) => q.questionType === 'ESSAY',
     ).length;
 
-    const topicSuffix = dto.topic?.trim()
-      ? ` - Chủ đề: ${dto.topic.trim()}`
-      : '';
+    let topicSuffix = '';
+    if (isScoped && selectedChapterTitles.length > 0) {
+      if (selectedChapterTitles.length === 1) {
+        const shortCh =
+          selectedChapterTitles[0].length > 52
+            ? `${selectedChapterTitles[0].slice(0, 49)}...`
+            : selectedChapterTitles[0];
+        topicSuffix = ` - ${shortCh}`;
+      } else {
+        topicSuffix = ` - Ôn ${selectedChapterTitles.length} chương`;
+      }
+    } else if (dto.topic?.trim()) {
+      topicSuffix = ` - Chủ đề: ${dto.topic.trim()}`;
+    }
+
+    const chapterDesc =
+      isScoped && selectedChapterTitles.length > 0
+        ? ` Phạm vi ôn tập: ${selectedChapterTitles.join('; ')}.`
+        : '';
+
     const quizTitle = `Đề ngẫu nhiên #${examCode} - ${subjectName} ${grade}${topicSuffix} (${resolvedNumQuestions} câu)`;
-    const quizDescription = `Đề tổng hợp ${resolvedNumQuestions} câu (${mcCount} câu Trắc nghiệm + ${essayCount} câu Tự luận) phân hóa 4 mức độ từ Dễ đến Khó (Nhận biết, Thông hiểu, Vận dụng, Vận dụng cao). Thời gian làm bài: ${duration} phút.`;
+    const quizDescription = `Đề tổng hợp ${resolvedNumQuestions} câu (${mcCount} câu Trắc nghiệm + ${essayCount} câu Tự luận) phân hóa 4 mức độ từ Dễ đến Khó (Nhận biết, Thông hiểu, Vận dụng, Vận dụng cao). Thời gian làm bài: ${duration} phút.${chapterDesc}`;
 
     const createdQuiz = await this.prisma.quiz.create({
       data: {

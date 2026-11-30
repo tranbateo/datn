@@ -53,7 +53,7 @@ export async function attemptTokenRefresh(): Promise<string | null> {
   refreshPromise = (async () => {
     const { refreshToken, updateTokens, logout } = useAuthStore.getState();
     if (!refreshToken) {
-      await logout();
+      await logout('Phiên 401 — thiếu refresh token để gia hạn');
       return null;
     }
 
@@ -86,7 +86,7 @@ export async function attemptTokenRefresh(): Promise<string | null> {
         refreshToken?: string;
       };
       if (!data.accessToken) {
-        await logout();
+        await logout('Gia hạn phiên thất bại (máy chủ không trả token mới)');
         return null;
       }
 

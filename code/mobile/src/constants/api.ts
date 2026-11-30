@@ -99,6 +99,8 @@ export const API_ENDPOINTS = {
   },
   QUIZ: {
     BY_SUBJECT: (subjectId: string) => `/quiz/subject/${subjectId}`,
+    CHAPTERS_BY_SUBJECT: (subjectId: string) =>
+      `/quiz/subject/${subjectId}/chapters`,
     DETAIL: (quizId: string) => `/quiz/${quizId}`,
     SUBMIT: (quizId: string) => `/quiz/${quizId}/submit`,
     GENERATE_RANDOM: '/quiz/generate-random',

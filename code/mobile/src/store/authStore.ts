@@ -1,3 +1,4 @@
+import { Alert, Platform } from 'react-native';
 import { create } from 'zustand';
 import {
   API_ENDPOINTS,
@@ -15,25 +16,59 @@ import {
 import { clearAllCache } from '@/lib/ttl-cache';
 
 const KEYS = {
-  ACCESS_TOKEN: 'aitutor_access_token',
-  REFRESH_TOKEN: 'aitutor_refresh_token',
-  USER_DATA: 'aitutor_user_data',
-  MUST_CHANGE_PWD: 'aitutor_must_change_pwd',
+  // Atomic session bundle (accessToken + refreshToken + compact user + mustChangePassword)
+  // Cuts Android KeyStore calls from 12 down to 2 and eliminates partial-save states
+  SESSION_BUNDLE: 'aitutor_session_v2',
+  // Non-sensitive login form preferences (rememberMe + lastIdentifier + lastRole)
+  LOGIN_PREFS: 'aitutor_login_prefs',
   API_URL_OVERRIDE: 'aitutor_api_url',
-  REMEMBER_ME: 'aitutor_remember_me',
-  LAST_IDENTIFIER: 'aitutor_last_identifier',
-  LAST_ROLE: 'aitutor_last_role',
+  // Legacy separate keys (kept only for seamless migration & cleanup)
+  LEGACY_ACCESS_TOKEN: 'aitutor_access_token',
+  LEGACY_REFRESH_TOKEN: 'aitutor_refresh_token',
+  LEGACY_USER_DATA: 'aitutor_user_data',
+  LEGACY_MUST_CHANGE_PWD: 'aitutor_must_change_pwd',
+  LEGACY_REMEMBER_ME: 'aitutor_remember_me',
+  LEGACY_LAST_IDENTIFIER: 'aitutor_last_identifier',
+  LEGACY_LAST_ROLE: 'aitutor_last_role',
 } as const;
 
-// Expo SecureStore has a 2048-byte limit per value on iOS/Android.
-// Never persist large base64 avatar data URLs or nested lists inside SecureStore.
-const SECURE_STORE_SAFE_LIMIT = 1800;
+// Expo SecureStore recommends keeping each value under 2048 UTF-8 bytes on iOS/Android.
+const SECURE_STORE_SAFE_BYTES = 1800;
 
-function sanitizeUserForStorage(user: MobileUser): string {
+function utf8ByteLength(str: string): number {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+function toCompactUser(user: MobileUser, minimal = false): MobileUser {
+  if (minimal) {
+    return {
+      id: user.id,
+      fullName: user.fullName ?? null,
+      studentCode: user.studentCode ?? null,
+      role: user.role,
+      grade: user.grade ?? null,
+      mustChangePassword: Boolean(user.mustChangePassword),
+    };
+  }
+
   const safeAvatar =
     user.avatarUrl &&
     !user.avatarUrl.startsWith('data:') &&
-    user.avatarUrl.length <= 256
+    user.avatarUrl.length <= 200
       ? user.avatarUrl
       : null;
 
@@ -49,7 +84,7 @@ function sanitizeUserForStorage(user: MobileUser): string {
       ]
     : undefined;
 
-  const compact: MobileUser = {
+  return {
     id: user.id,
     email: user.email ?? null,
     fullName: user.fullName ?? null,
@@ -64,22 +99,45 @@ function sanitizeUserForStorage(user: MobileUser): string {
       : null,
     ...(primaryEnrollment ? { classEnrollments: primaryEnrollment } : {}),
   };
+}
 
-  const encoded = JSON.stringify(compact);
-  if (encoded.length <= SECURE_STORE_SAFE_LIMIT) {
+interface StoredSessionBundle {
+  t: string; // accessToken
+  r: string | null; // refreshToken
+  u: MobileUser; // compact user
+  m: boolean; // mustChangePassword
+}
+
+interface StoredLoginPrefs {
+  rem: boolean;
+  id: string;
+  rl: LoginRoleOption;
+}
+
+function serializeSessionBundle(
+  accessToken: string,
+  refreshToken: string | null,
+  user: MobileUser,
+  mustChangePassword: boolean,
+): string {
+  const fullBundle: StoredSessionBundle = {
+    t: accessToken,
+    r: refreshToken,
+    u: toCompactUser(user, false),
+    m: mustChangePassword,
+  };
+  const encoded = JSON.stringify(fullBundle);
+  if (utf8ByteLength(encoded) <= SECURE_STORE_SAFE_BYTES) {
     return encoded;
   }
 
-  // Ultra-compact fallback guaranteed well under 2KB
-  const minimal: MobileUser = {
-    id: user.id,
-    fullName: user.fullName ?? null,
-    studentCode: user.studentCode ?? null,
-    role: user.role,
-    grade: user.grade ?? null,
-    mustChangePassword: Boolean(user.mustChangePassword),
+  const minimalBundle: StoredSessionBundle = {
+    t: accessToken,
+    r: refreshToken,
+    u: toCompactUser(user, true),
+    m: mustChangePassword,
   };
-  return JSON.stringify(minimal);
+  return JSON.stringify(minimalBundle);
 }
 
 const BASE64_CHARS =
@@ -168,6 +226,14 @@ export interface SetSessionOptions {
   identifier?: string;
 }
 
+async function clearPersistedSessionKeys(): Promise<void> {
+  await secureDelete(KEYS.SESSION_BUNDLE);
+  await secureDelete(KEYS.LEGACY_ACCESS_TOKEN);
+  await secureDelete(KEYS.LEGACY_REFRESH_TOKEN);
+  await secureDelete(KEYS.LEGACY_USER_DATA);
+  await secureDelete(KEYS.LEGACY_MUST_CHANGE_PWD);
+}
+
 interface AuthState {
   token: string | null;
   refreshToken: string | null;
@@ -211,7 +277,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const savedApiUrl = await secureGet(KEYS.API_URL_OVERRIDE);
       if (savedApiUrl) {
         if (!__DEV__ && isLocalLoopbackApiUrl(savedApiUrl)) {
-          // Clear accidental emulator/localhost override in release/OTA builds
           await secureDelete(KEYS.API_URL_OVERRIDE);
           resetApiBaseUrl();
         } else {
@@ -219,20 +284,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
       }
 
-      const storedRemember = await secureGet(KEYS.REMEMBER_ME);
-      const rememberMe = storedRemember !== 'false';
-      const storedIdentifier = rememberMe
-        ? (await secureGet(KEYS.LAST_IDENTIFIER)) ?? ''
-        : '';
-      const storedLastRoleRaw = rememberMe ? await secureGet(KEYS.LAST_ROLE) : null;
-      const lastRole: LoginRoleOption =
-        normalizeRole(storedLastRoleRaw) ?? 'student';
+      // 1. Read login preferences (atomic key with legacy fallback)
+      let rememberMe = true;
+      let storedIdentifier = '';
+      let lastRole: LoginRoleOption = 'student';
+
+      const prefsRaw = await secureGet(KEYS.LOGIN_PREFS);
+      if (prefsRaw) {
+        try {
+          const prefs = JSON.parse(prefsRaw) as Partial<StoredLoginPrefs>;
+          rememberMe = prefs.rem !== false;
+          storedIdentifier = rememberMe && typeof prefs.id === 'string' ? prefs.id : '';
+          lastRole = rememberMe ? (normalizeRole(prefs.rl) ?? 'student') : 'student';
+        } catch {
+          // Ignore malformed prefs
+        }
+      } else {
+        const legacyRemember = await secureGet(KEYS.LEGACY_REMEMBER_ME);
+        rememberMe = legacyRemember !== 'false';
+        if (rememberMe) {
+          storedIdentifier = (await secureGet(KEYS.LEGACY_LAST_IDENTIFIER)) ?? '';
+          const legacyRoleRaw = await secureGet(KEYS.LEGACY_LAST_ROLE);
+          lastRole = normalizeRole(legacyRoleRaw) ?? 'student';
+        }
+      }
 
       if (!rememberMe) {
-        await secureDelete(KEYS.ACCESS_TOKEN);
-        await secureDelete(KEYS.REFRESH_TOKEN);
-        await secureDelete(KEYS.USER_DATA);
-        await secureDelete(KEYS.MUST_CHANGE_PWD);
+        await clearPersistedSessionKeys();
         set({
           token: null,
           refreshToken: null,
@@ -242,17 +320,52 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           rememberMe: false,
           lastIdentifier: '',
           lastRole: 'student',
+          sessionDiagnostic: 'Không tự đăng nhập (đã tắt Ghi nhớ đăng nhập)',
           isInitialized: true,
         });
         return;
       }
 
-      const storedToken = await secureGet(KEYS.ACCESS_TOKEN);
-      const storedRefresh = await secureGet(KEYS.REFRESH_TOKEN);
-      const storedUserRaw = await secureGet(KEYS.USER_DATA);
-      const storedMustChange = await secureGet(KEYS.MUST_CHANGE_PWD);
+      // 2. Read active session from single atomic bundle (or migrate legacy keys)
+      let storedToken: string | null = null;
+      let storedRefresh: string | null = null;
+      let parsedUser: MobileUser | null = null;
+      let storedMustChange = false;
+      let migratedFromLegacy = false;
 
-      if (!storedToken || !storedUserRaw) {
+      const bundleRaw = await secureGet(KEYS.SESSION_BUNDLE);
+      if (bundleRaw) {
+        try {
+          const bundle = JSON.parse(bundleRaw) as Partial<StoredSessionBundle>;
+          if (typeof bundle.t === 'string' && bundle.u && typeof bundle.u === 'object') {
+            storedToken = bundle.t;
+            storedRefresh = typeof bundle.r === 'string' ? bundle.r : null;
+            parsedUser = bundle.u;
+            storedMustChange = Boolean(bundle.m);
+          }
+        } catch {
+          await secureDelete(KEYS.SESSION_BUNDLE);
+        }
+      }
+
+      if (!storedToken || !parsedUser) {
+        const legacyToken = await secureGet(KEYS.LEGACY_ACCESS_TOKEN);
+        const legacyUserRaw = await secureGet(KEYS.LEGACY_USER_DATA);
+        if (legacyToken && legacyUserRaw) {
+          try {
+            parsedUser = JSON.parse(legacyUserRaw) as MobileUser;
+            storedToken = legacyToken;
+            storedRefresh = await secureGet(KEYS.LEGACY_REFRESH_TOKEN);
+            storedMustChange = (await secureGet(KEYS.LEGACY_MUST_CHANGE_PWD)) === 'true';
+            migratedFromLegacy = true;
+          } catch {
+            parsedUser = null;
+            storedToken = null;
+          }
+        }
+      }
+
+      if (!storedToken || !parsedUser) {
         set({
           token: null,
           refreshToken: null,
@@ -268,10 +381,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return;
       }
 
-      const parsedUser = JSON.parse(storedUserRaw) as MobileUser;
       const role = normalizeRole(parsedUser.role);
       if (!role) {
-        await get().logout();
+        await get().logout('Phiên lỗi: thiếu vai trò người dùng');
         set({
           rememberMe,
           lastIdentifier: storedIdentifier,
@@ -310,12 +422,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               if (refreshed.accessToken) {
                 activeToken = refreshed.accessToken;
                 activeRefresh = refreshed.refreshToken ?? storedRefresh;
-                await secureSet(KEYS.ACCESS_TOKEN, activeToken);
-                if (activeRefresh) {
-                  await secureSet(KEYS.REFRESH_TOKEN, activeRefresh);
-                }
+                const nextMustChange =
+                  storedMustChange || Boolean(parsedUser.mustChangePassword);
+                await secureSet(
+                  KEYS.SESSION_BUNDLE,
+                  serializeSessionBundle(
+                    activeToken,
+                    activeRefresh,
+                    parsedUser,
+                    nextMustChange,
+                  ),
+                );
               } else {
-                await get().logout();
+                await get().logout('Gia hạn phiên lỗi: máy chủ không trả token');
                 set({
                   rememberMe,
                   lastIdentifier: storedIdentifier,
@@ -326,7 +445,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               }
             } else if (res.status === 401 || res.status === 403) {
               // Only wipe session on explicit auth rejection, NOT on transient 5xx/Render cold-start
-              await get().logout('Phiên hết hạn hoặc tài khoản vừa đăng nhập ở thiết bị/Web khác');
+              await get().logout(
+                'Phiên hết hạn hoặc tài khoản vừa đăng nhập ở thiết bị/Web khác',
+              );
               set({
                 rememberMe,
                 lastIdentifier: storedIdentifier,
@@ -339,7 +460,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             // Keep existing session offline or while server wakes up; next API call will refresh
           }
         } else {
-          await get().logout();
+          await get().logout('Phiên hết hạn (thiếu refresh token)');
           set({
             rememberMe,
             lastIdentifier: storedIdentifier,
@@ -348,6 +469,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           });
           return;
         }
+      } else if (migratedFromLegacy) {
+        // Seamlessly migrate legacy multi-key session into the atomic bundle
+        const nextMustChange =
+          storedMustChange || Boolean(parsedUser.mustChangePassword);
+        await secureSet(
+          KEYS.SESSION_BUNDLE,
+          serializeSessionBundle(activeToken, activeRefresh, parsedUser, nextMustChange),
+        );
       }
 
       set({
@@ -356,7 +485,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: parsedUser,
         role,
         mustChangePassword:
-          storedMustChange === 'true' || Boolean(parsedUser.mustChangePassword),
+          storedMustChange || Boolean(parsedUser.mustChangePassword),
         rememberMe,
         lastIdentifier:
           storedIdentifier ||
@@ -368,14 +497,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         sessionDiagnostic: `Khôi phục phiên OK (${getStorageDiagnostic()})`,
         isInitialized: true,
       });
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.slice(0, 60) : getStorageDiagnostic();
       set({
         token: null,
         refreshToken: null,
         user: null,
         role: null,
         mustChangePassword: false,
-        sessionDiagnostic: `Lỗi khôi phục (${getStorageDiagnostic()})`,
+        sessionDiagnostic: `Lỗi khôi phục (${msg})`,
         isInitialized: true,
       });
     }
@@ -389,7 +519,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     options,
   ) => {
     if (!accessToken || !user) {
-      await get().logout();
+      await get().logout('Dữ liệu phiên đăng nhập không đầy đủ');
       return;
     }
 
@@ -406,33 +536,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const nextLastRole: LoginRoleOption = role ?? get().lastRole;
 
     clearAllCache();
-    await secureSet(KEYS.REMEMBER_ME, shouldRemember ? 'true' : 'false');
+
+    const prefsPayload: StoredLoginPrefs = {
+      rem: shouldRemember,
+      id: shouldRemember ? resolvedIdentifier : '',
+      rl: shouldRemember ? nextLastRole : 'student',
+    };
+    await secureSet(KEYS.LOGIN_PREFS, JSON.stringify(prefsPayload));
 
     let persistedOk = true;
     if (shouldRemember) {
-      // Sequential SecureStore writes with read-back verification + KeyStore alias fallback
-      const tokenOk = await secureSet(KEYS.ACCESS_TOKEN, accessToken);
-      const userOk = await secureSet(KEYS.USER_DATA, sanitizeUserForStorage(user));
-      await secureSet(KEYS.MUST_CHANGE_PWD, mustChangePassword ? 'true' : 'false');
-      if (refreshToken) {
-        await secureSet(KEYS.REFRESH_TOKEN, refreshToken);
-      } else {
-        await secureDelete(KEYS.REFRESH_TOKEN);
-      }
-      if (resolvedIdentifier) {
-        await secureSet(KEYS.LAST_IDENTIFIER, resolvedIdentifier);
-      }
-      await secureSet(KEYS.LAST_ROLE, nextLastRole);
-      persistedOk = tokenOk && userOk;
+      // Single atomic SecureStore write with UTF-8 size cap + read-back verification
+      const serialized = serializeSessionBundle(
+        accessToken,
+        refreshToken,
+        user,
+        mustChangePassword,
+      );
+      persistedOk = await secureSet(KEYS.SESSION_BUNDLE, serialized);
     } else {
-      // Session-only login: clear persisted credentials so reopening app asks to sign in again
-      await secureDelete(KEYS.ACCESS_TOKEN);
-      await secureDelete(KEYS.REFRESH_TOKEN);
-      await secureDelete(KEYS.USER_DATA);
-      await secureDelete(KEYS.MUST_CHANGE_PWD);
-      await secureDelete(KEYS.LAST_IDENTIFIER);
-      await secureDelete(KEYS.LAST_ROLE);
+      await clearPersistedSessionKeys();
     }
+
+    const diag = shouldRemember
+      ? persistedOk
+        ? `Đã lưu phiên (${getStorageDiagnostic()})`
+        : `Không lưu được SecureStore (${getStorageDiagnostic()})`
+      : 'Phiên tạm (không lưu)';
 
     set({
       token: accessToken,
@@ -443,35 +573,56 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       rememberMe: shouldRemember,
       lastIdentifier: shouldRemember ? resolvedIdentifier : '',
       lastRole: shouldRemember ? nextLastRole : 'student',
-      sessionDiagnostic: shouldRemember
-        ? persistedOk
-          ? `Đã lưu phiên (${getStorageDiagnostic()})`
-          : `Không lưu được SecureStore (${getStorageDiagnostic()})`
-        : 'Phiên tạm (không lưu)',
+      sessionDiagnostic: diag,
       isInitialized: true,
     });
+
+    if (shouldRemember && !persistedOk && Platform.OS !== 'web') {
+      Alert.alert(
+        'Thiết bị chặn lưu phiên bảo mật',
+        `Android KeyStore không lưu được phiên đăng nhập (${getStorageDiagnostic()}). Bạn vẫn dùng được ngay lúc này nhưng khi tắt app sẽ phải đăng nhập lại.\n\nGợi ý trên Xiaomi/HyperOS: Vào Cài đặt → Ứng dụng → AI Tutor → Tiết kiệm pin → chọn "Không hạn chế", và đảm bảo máy đã bật khóa màn hình.`,
+      );
+    }
   },
 
   updateTokens: async (accessToken, refreshToken) => {
-    if (get().rememberMe) {
-      await secureSet(KEYS.ACCESS_TOKEN, accessToken);
-      if (refreshToken) {
-        await secureSet(KEYS.REFRESH_TOKEN, refreshToken);
+    const state = get();
+    const nextRefresh = refreshToken ?? state.refreshToken;
+    set({
+      token: accessToken,
+      refreshToken: nextRefresh,
+    });
+    if (state.rememberMe && state.user) {
+      const ok = await secureSet(
+        KEYS.SESSION_BUNDLE,
+        serializeSessionBundle(
+          accessToken,
+          nextRefresh,
+          state.user,
+          state.mustChangePassword,
+        ),
+      );
+      if (ok) {
+        set({ sessionDiagnostic: `Đã gia hạn & lưu phiên (${getStorageDiagnostic()})` });
       }
     }
-    set((state) => ({
-      token: accessToken,
-      refreshToken: refreshToken ?? state.refreshToken,
-    }));
   },
 
   updateUser: async (patch) => {
-    const current = get().user;
-    if (!current) return;
-    const nextUser = { ...current, ...patch };
+    const state = get();
+    if (!state.user) return;
+    const nextUser = { ...state.user, ...patch };
     set({ user: nextUser });
-    if (get().rememberMe) {
-      await secureSet(KEYS.USER_DATA, sanitizeUserForStorage(nextUser));
+    if (state.rememberMe && state.token) {
+      await secureSet(
+        KEYS.SESSION_BUNDLE,
+        serializeSessionBundle(
+          state.token,
+          state.refreshToken,
+          nextUser,
+          state.mustChangePassword,
+        ),
+      );
     }
   },
 
@@ -502,10 +653,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     }
 
-    await secureDelete(KEYS.ACCESS_TOKEN);
-    await secureDelete(KEYS.REFRESH_TOKEN);
-    await secureDelete(KEYS.USER_DATA);
-    await secureDelete(KEYS.MUST_CHANGE_PWD);
+    await clearPersistedSessionKeys();
 
     set({
       token: null,
@@ -513,7 +661,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user: null,
       role: null,
       mustChangePassword: false,
-      sessionDiagnostic: reason || 'Đã đăng xuất',
+      sessionDiagnostic: reason || 'Đã đăng xuất thủ công',
     });
   },
 }));

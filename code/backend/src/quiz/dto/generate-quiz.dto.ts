@@ -1,4 +1,5 @@
 import {
+  IsArray,
   IsString,
   IsOptional,
   IsInt,
@@ -19,6 +20,11 @@ export class GenerateQuizDto {
   @IsString()
   @IsOptional()
   topic?: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  lessonIds?: string[];
 
   @IsInt()
   @Min(1)

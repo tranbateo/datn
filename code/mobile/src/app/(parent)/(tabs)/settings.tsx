@@ -25,7 +25,7 @@ import {
 
 export default function ParentSettingsScreen() {
   const p = usePalette();
-  const { user, updateUser, logout } = useAuthStore();
+  const { user, updateUser, logout, sessionDiagnostic } = useAuthStore();
 
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -282,6 +282,16 @@ export default function ParentSettingsScreen() {
           color={p.rose}
           onPress={handleLogout}
         />
+        <Text
+          style={{
+            textAlign: 'center',
+            fontSize: 11,
+            color: p.textMuted,
+            opacity: 0.75,
+          }}
+        >
+          Trạng thái phiên: {sessionDiagnostic}
+        </Text>
         </ScrollView>
       </KeyboardSafeView>
     </SafeAreaView>

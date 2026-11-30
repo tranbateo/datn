@@ -83,9 +83,23 @@ export interface QuizAttemptDetailResponse {
   questionResults: QuestionResult[];
 }
 
+export interface SubjectChapter {
+  id: string;
+  title: string;
+  order: number;
+  courseId: string;
+  courseTitle: string;
+  isAdvanced: boolean;
+  semester: 0 | 1 | 2;
+}
+
 export const quizService = {
   async getQuizzesBySubject(subjectId: string): Promise<Quiz[]> {
     return fetchApi(API_ENDPOINTS.QUIZ.BY_SUBJECT(subjectId));
+  },
+
+  async getChaptersBySubject(subjectId: string): Promise<SubjectChapter[]> {
+    return fetchApi(API_ENDPOINTS.QUIZ.CHAPTERS_BY_SUBJECT(subjectId));
   },
 
   async getQuizById(quizId: string): Promise<Quiz> {
@@ -97,6 +111,7 @@ export const quizService = {
     courseId?: string;
     numQuestions?: number;
     topic?: string;
+    lessonIds?: string[];
   }): Promise<Quiz> {
     return fetchApi(API_ENDPOINTS.QUIZ.GENERATE_RANDOM, {
       method: 'POST',

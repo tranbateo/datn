@@ -761,9 +761,22 @@ export const chatApi = {
   },
 };
 
+export interface SubjectChapter {
+  id: string;
+  title: string;
+  order: number;
+  courseId: string;
+  courseTitle: string;
+  isAdvanced: boolean;
+  semester: 0 | 1 | 2;
+}
+
 export const quizApi = {
   getBySubject: (subjectId: string) =>
     fetchApi<Quiz[]>(API_ENDPOINTS.QUIZ.BY_SUBJECT(subjectId)),
+
+  getChaptersBySubject: (subjectId: string) =>
+    fetchApi<SubjectChapter[]>(API_ENDPOINTS.QUIZ.CHAPTERS_BY_SUBJECT(subjectId)),
 
   getById: (quizId: string) => fetchApi<Quiz>(API_ENDPOINTS.QUIZ.DETAIL(quizId)),
 
@@ -771,6 +784,7 @@ export const quizApi = {
     subjectId: string;
     numQuestions: number;
     topic?: string;
+    lessonIds?: string[];
   }) =>
     fetchApi<Quiz>(API_ENDPOINTS.QUIZ.GENERATE_RANDOM, {
       method: 'POST',

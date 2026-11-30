@@ -96,6 +96,14 @@ export class QuizController {
     return this.quizService.getAttemptDetail(attemptId, req.user);
   }
 
+  @Get('subject/:subjectId/chapters')
+  getChaptersBySubject(
+    @Request() req: any,
+    @Param('subjectId') subjectId: string,
+  ) {
+    return this.quizService.getChaptersBySubject(subjectId, req.user);
+  }
+
   @Get('subject/:subjectId')
   findBySubject(@Request() req: any, @Param('subjectId') subjectId: string) {
     return this.quizService.findBySubject(subjectId, req.user);

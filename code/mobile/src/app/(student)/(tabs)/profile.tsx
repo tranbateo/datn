@@ -35,7 +35,7 @@ import {
 export default function StudentProfileScreen() {
   const p = usePalette();
   const router = useRouter();
-  const { user, updateUser, logout } = useAuthStore();
+  const { user, updateUser, logout, sessionDiagnostic } = useAuthStore();
 
   const [profile, setProfile] = useState<MobileUser | null>(user);
   const [fullName, setFullName] = useState(user?.fullName || '');
@@ -488,6 +488,16 @@ export default function StudentProfileScreen() {
           color={p.rose}
           onPress={handleConfirmLogout}
         />
+        <Text
+          style={{
+            textAlign: 'center',
+            fontSize: 11,
+            color: p.textMuted,
+            opacity: 0.75,
+          }}
+        >
+          Trạng thái phiên: {sessionDiagnostic}
+        </Text>
         </ScrollView>
       </KeyboardSafeView>
     </SafeAreaView>

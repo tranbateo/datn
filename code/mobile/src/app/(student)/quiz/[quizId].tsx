@@ -38,6 +38,11 @@ import {
   usePalette,
 } from '@/components/ui/mobile-ui';
 
+const MAX_LEAVE_WARNINGS = 1; // Lần 1 cảnh cáo (1/2), lần 2 tự động thu bài
+const BLUR_GRACE_MS = 4000; // Ân hạn 4 giây cho kéo thanh sáng tối / banner cuộc gọi / thông báo nổi
+const MAX_CONTINUOUS_AWAY_MS = 15000; // Rời ứng dụng liên tục >= 15 giây -> thu bài ngay cả ở lần 1
+const DIALOG_CLOSE_GRACE_MS = 500; // Bỏ qua nhiễu blur ngay sau khi đóng hộp thoại của chính app
+
 function formatClock(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -251,6 +256,7 @@ export default function QuizExamScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lockedByAntiCheat, setLockedByAntiCheat] = useState(false);
+  const [violationCount, setViolationCount] = useState(0);
   const [exitTerminationNotice, setExitTerminationNotice] = useState<string | null>(null);
   const [autoSubmitRetryNeeded, setAutoSubmitRetryNeeded] = useState(false);
 
@@ -265,9 +271,15 @@ export default function QuizExamScreen() {
   const listRef = useRef<FlatList<{ q: Question; idx: number }>>(null);
   const submittedRef = useRef(false);
   const examLockedRef = useRef(false);
+  const antiCheatTriggeredRef = useRef(false);
   const isConfirmAlertOpenRef = useRef(false);
+  const confirmAlertClosedAtRef = useRef<number>(0);
   const pendingAutoSubmitReasonRef = useRef<string | null>(null);
   const leftExamAtRef = useRef<number | null>(null);
+  const wentBackgroundRef = useRef(false);
+  const violationCountRef = useRef(0);
+  const violationRecordedForLeaveRef = useRef(false);
+  const pendingWarningAlertRef = useRef(false);
   const submitStartedAtRef = useRef<number>(0);
   const violationAlertShownRef = useRef(false);
   const pendingViolationNoticeRef = useRef<string | null>(null);
@@ -341,6 +353,7 @@ export default function QuizExamScreen() {
         'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do phát hiện thoát ứng dụng hoặc chuyển sang ứng dụng khác!';
 
       if (exitReason === 'AUTO_SUBMIT_ON_EXIT') {
+        antiCheatTriggeredRef.current = true;
         pendingViolationNoticeRef.current = finalNotice;
         setLockedByAntiCheat(true);
         setExitTerminationNotice(finalNotice);
@@ -399,6 +412,22 @@ export default function QuizExamScreen() {
             'Bài thi đã tự động kết thúc!',
             `${finalNotice}\n\nKết quả tạm tính: ${normScore}/100 điểm (${res.score}/${res.totalQuestions} câu đúng).`,
           );
+        } else if (exitReason === 'TIME_EXPIRED') {
+          if (AppState.currentState === 'active') {
+            Alert.alert(
+              'Đã hết giờ làm bài!',
+              `Hệ thống đã tự động nộp bài của em.\n\nKết quả: ${normScore}/100 điểm (${res.score}/${res.totalQuestions} câu đúng)${
+                res.xpEarned ? ` • +${res.xpEarned} XP` : ''
+              }.`,
+            );
+          }
+        } else if (AppState.currentState === 'active') {
+          Alert.alert(
+            'Đã hoàn thành bài thi!',
+            `Chúc mừng em đã nộp bài thành công.\n\nKết quả: ${normScore}/100 điểm (${res.score}/${res.totalQuestions} câu đúng)${
+              res.xpEarned ? ` • +${res.xpEarned} XP` : ''
+            }.`,
+          );
         }
       } catch (err: unknown) {
         submittedRef.current = false;
@@ -411,7 +440,9 @@ export default function QuizExamScreen() {
           if (AppState.currentState === 'active') {
             Alert.alert(
               'Mất kết nối khi tự động nộp bài',
-              'Bài thi đã bị khóa do rời khỏi phòng thi. Hãy bấm "Gửi lại bài thi đã khóa" khi có mạng để lưu kết quả.',
+              exitReason === 'TIME_EXPIRED'
+                ? 'Đã hết giờ làm bài nhưng chưa gửi được kết quả. Hãy bấm "Gửi lại bài thi đã khóa" khi có mạng để lưu kết quả.'
+                : 'Bài thi đã bị khóa do rời khỏi phòng thi. Hãy bấm "Gửi lại bài thi đã khóa" khi có mạng để lưu kết quả.',
             );
           }
         } else {
@@ -434,54 +465,141 @@ export default function QuizExamScreen() {
 
   const isExamActive = Boolean(!result && !attemptId && !loading && quiz && !lockedByAntiCheat);
 
-  // Chế độ phòng thi nghiêm ngặt trên Mobile (tương đương chuyển tab trên Web):
-  // Kết hợp 3 lớp độc lập:
-  // 1) AppState 'background' -> khóa & nộp bài NGAY LẬP TỨC (0ms)
-  // 2) Android 'blur' / 'inactive' -> phát hiện đa nhiệm, chia đôi màn hình, cửa sổ nổi (>= 500ms)
-  // 3) Kiểm tra đồng hồ thực (Date.now()) khi quay lại 'active'/'focus' -> miễn nhiễm hoàn toàn
-  //    với việc Xiaomi HyperOS / Android đóng băng setTimeout hoặc socket ở chế độ nền!
+  // Chế độ phòng thi cân bằng trên Mobile (Phương án 1):
+  // 1) Kéo thanh sáng tối / từ chối cuộc gọi nhanh / thông báo nổi (blur/inactive < 4s): KHÔNG tính vi phạm.
+  // 2) Rời app (background) hoặc blur/inactive >= 4s:
+  //    - Lần 1: Cảnh cáo (1/2) — tránh phạt oan khi có cuộc gọi bất ngờ.
+  //    - Lần 2 hoặc rời ứng dụng liên tục >= 15 giây (kể cả ở lần 1): Tự động khóa & thu bài ngay lập tức.
+  // 3) Đối chiếu đồng hồ thực (Date.now()) khi quay lại 'active'/'focus' -> miễn nhiễm việc OS đóng băng setTimeout ở nền.
   useEffect(() => {
     if (loading || result || attemptId || !quiz) return;
 
-    let pendingLeaveTimer: ReturnType<typeof setTimeout> | null = null;
+    let blurGraceTimer: ReturnType<typeof setTimeout> | null = null;
+    let longAwayTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const clearPendingTimer = () => {
-      if (pendingLeaveTimer) {
-        clearTimeout(pendingLeaveTimer);
-        pendingLeaveTimer = null;
+    const clearLeaveTimers = () => {
+      if (blurGraceTimer) {
+        clearTimeout(blurGraceTimer);
+        blurGraceTimer = null;
+      }
+      if (longAwayTimer) {
+        clearTimeout(longAwayTimer);
+        longAwayTimer = null;
       }
     };
 
     const triggerAppSwitchTermination = (notice: string) => {
-      clearPendingTimer();
+      clearLeaveTimers();
+      pendingWarningAlertRef.current = false;
+      // Never convert a normal USER_SUBMIT or TIME_EXPIRED into an anti-cheat violation
+      if (examLockedRef.current || submittedRef.current) return;
+      antiCheatTriggeredRef.current = true;
       pendingViolationNoticeRef.current = notice;
-      if (examLockedRef.current) return;
       examLockedRef.current = true;
       setLockedByAntiCheat(true);
       setExitTerminationNotice(notice);
       void submitExam('AUTO_SUBMIT_ON_EXIT', notice);
     };
 
+    const scheduleLongAwayFailsafe = () => {
+      if (longAwayTimer || examLockedRef.current || submittedRef.current) return;
+      const startedAt = leftExamAtRef.current ?? Date.now();
+      const remainingMs = Math.max(200, MAX_CONTINUOUS_AWAY_MS - (Date.now() - startedAt));
+      longAwayTimer = setTimeout(() => {
+        longAwayTimer = null;
+        if (!examLockedRef.current && !submittedRef.current && leftExamAtRef.current) {
+          triggerAppSwitchTermination(
+            'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do rời khỏi màn hình phòng thi quá 15 giây!',
+          );
+        }
+      }, remainingMs);
+    };
+
+    const recordLeaveViolation = (terminationNotice: string) => {
+      if (examLockedRef.current || submittedRef.current) return;
+      if (violationRecordedForLeaveRef.current) return;
+      violationRecordedForLeaveRef.current = true;
+
+      const nextCount = violationCountRef.current + 1;
+      violationCountRef.current = nextCount;
+      setViolationCount(nextCount);
+
+      if (nextCount > MAX_LEAVE_WARNINGS) {
+        triggerAppSwitchTermination(terminationNotice);
+        return;
+      }
+
+      // First warning (1/2): remember to show warning modal upon return + guard continuous >= 15s away
+      pendingWarningAlertRef.current = true;
+      scheduleLongAwayFailsafe();
+    };
+
     const handleReturnToExam = () => {
-      clearPendingTimer();
+      clearLeaveTimers();
       const leftAt = leftExamAtRef.current;
+      const wasBackground = wentBackgroundRef.current;
+      const alreadyRecorded = violationRecordedForLeaveRef.current;
+
       leftExamAtRef.current = null;
+      wentBackgroundRef.current = false;
+      violationRecordedForLeaveRef.current = false;
+
       const awayMs = leftAt ? Date.now() - leftAt : 0;
 
-      // Wall-clock failsafe: catches app switch / Recent Apps peek even if OS froze JS timers
+      // Wall-clock failsafe: catches prolonged away (>= 15s) or OS-frozen timers during blur/background
       if (
         !examLockedRef.current &&
         !submittedRef.current &&
-        !isConfirmAlertOpenRef.current &&
-        awayMs >= 500
+        !isConfirmAlertOpenRef.current
       ) {
-        triggerAppSwitchTermination(
-          'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do phát hiện thoát ứng dụng hoặc chuyển sang ứng dụng khác!',
+        if (awayMs >= MAX_CONTINUOUS_AWAY_MS) {
+          triggerAppSwitchTermination(
+            'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do rời khỏi màn hình phòng thi quá 15 giây!',
+          );
+          return;
+        }
+        if (!alreadyRecorded && (wasBackground || awayMs >= BLUR_GRACE_MS)) {
+          recordLeaveViolation(
+            'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do rời khỏi màn hình phòng thi quá số lần cho phép (2/2)!',
+          );
+          if (antiCheatTriggeredRef.current) return;
+        }
+      }
+
+      // Show 1st warning alert once student returns to active exam screen
+      if (
+        pendingWarningAlertRef.current &&
+        !examLockedRef.current &&
+        !submittedRef.current &&
+        !isConfirmAlertOpenRef.current
+      ) {
+        pendingWarningAlertRef.current = false;
+        isConfirmAlertOpenRef.current = true;
+        Alert.alert(
+          `Cảnh báo rời phòng thi (${violationCountRef.current}/${MAX_LEAVE_WARNINGS + 1})`,
+          'Hệ thống phát hiện em vừa rời khỏi màn hình làm bài. Nếu tiếp tục rời khỏi ứng dụng thêm 1 lần nữa (hoặc rời màn hình liên tục quá 15 giây), bài thi sẽ tự động kết thúc và chấm điểm ngay lập tức!',
+          [
+            {
+              text: 'Em hiểu, tiếp tục làm bài',
+              onPress: () => {
+                isConfirmAlertOpenRef.current = false;
+                confirmAlertClosedAtRef.current = Date.now();
+              },
+            },
+          ],
+          {
+            cancelable: false,
+            onDismiss: () => {
+              isConfirmAlertOpenRef.current = false;
+              confirmAlertClosedAtRef.current = Date.now();
+            },
+          },
         );
         return;
       }
 
-      if (examLockedRef.current && !result) {
+      // Only show anti-cheat alert & retry if exam was genuinely terminated by anti-cheat
+      if (antiCheatTriggeredRef.current && !result) {
         const notice =
           pendingViolationNoticeRef.current ||
           'Bài thi đã tự động kết thúc do phát hiện rời khỏi ứng dụng khi đang làm bài!';
@@ -501,20 +619,30 @@ export default function QuizExamScreen() {
       }
     };
 
-    const scheduleGraceTermination = (delayMs: number, notice: string) => {
-      if (isConfirmAlertOpenRef.current || examLockedRef.current || submittedRef.current) {
+    const scheduleBlurGrace = (terminationNotice: string) => {
+      if (
+        isConfirmAlertOpenRef.current ||
+        Date.now() - confirmAlertClosedAtRef.current < DIALOG_CLOSE_GRACE_MS ||
+        examLockedRef.current ||
+        submittedRef.current
+      ) {
         return;
       }
       if (!leftExamAtRef.current) {
         leftExamAtRef.current = Date.now();
       }
-      if (!pendingLeaveTimer) {
-        pendingLeaveTimer = setTimeout(() => {
-          pendingLeaveTimer = null;
-          if (!isConfirmAlertOpenRef.current && !examLockedRef.current) {
-            triggerAppSwitchTermination(notice);
+      if (!blurGraceTimer && !violationRecordedForLeaveRef.current) {
+        blurGraceTimer = setTimeout(() => {
+          blurGraceTimer = null;
+          if (
+            !isConfirmAlertOpenRef.current &&
+            !examLockedRef.current &&
+            !submittedRef.current &&
+            leftExamAtRef.current
+          ) {
+            recordLeaveViolation(terminationNotice);
           }
-        }, delayMs);
+        }, BLUR_GRACE_MS);
       }
     };
 
@@ -522,25 +650,30 @@ export default function QuizExamScreen() {
       if (nextState === 'active') {
         handleReturnToExam();
       } else if (nextState === 'background') {
+        if (examLockedRef.current || submittedRef.current) return;
+        if (blurGraceTimer) {
+          clearTimeout(blurGraceTimer);
+          blurGraceTimer = null;
+        }
         leftExamAtRef.current = leftExamAtRef.current ?? Date.now();
-        triggerAppSwitchTermination(
-          'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do phát hiện thoát ứng dụng hoặc chuyển sang ứng dụng khác!',
+        wentBackgroundRef.current = true;
+        recordLeaveViolation(
+          'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do rời khỏi ứng dụng quá số lần cho phép (2/2)!',
         );
       } else if (nextState === 'inactive') {
-        scheduleGraceTermination(
-          500,
-          'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do rời khỏi màn hình phòng thi!',
+        scheduleBlurGrace(
+          'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do rời khỏi màn hình phòng thi quá số lần cho phép (2/2)!',
         );
       }
     });
 
-    // Android Recent Apps (□), split-screen, and floating windows fire 'blur' immediately
+    // Android notification shade / brightness slider / incoming call banner / split-screen fire 'blur'
+    // Give 4s grace window so adjusting brightness or dismissing a call never triggers a false violation
     const blurSub =
       Platform.OS === 'android'
         ? AppState.addEventListener('blur', () => {
-            scheduleGraceTermination(
-              600,
-              'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do phát hiện rời khỏi màn hình phòng thi (đa nhiệm / chia đôi màn hình / chuyển ứng dụng)!',
+            scheduleBlurGrace(
+              'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do rời khỏi màn hình phòng thi (đa nhiệm / chia đôi màn hình) quá số lần cho phép (2/2)!',
             );
           })
         : null;
@@ -553,7 +686,7 @@ export default function QuizExamScreen() {
         : null;
 
     return () => {
-      clearPendingTimer();
+      clearLeaveTimers();
       changeSub.remove();
       blurSub?.remove();
       focusSub?.remove();
@@ -562,9 +695,11 @@ export default function QuizExamScreen() {
 
   // Show unmistakable alert once student returns to app even if auto-submit already completed while backgrounded
   useEffect(() => {
-    if (!exitTerminationNotice || violationAlertShownRef.current) return;
+    if (!antiCheatTriggeredRef.current || !exitTerminationNotice || violationAlertShownRef.current) {
+      return;
+    }
     const showIfActive = (state: string) => {
-      if (state === 'active' && !violationAlertShownRef.current) {
+      if (state === 'active' && antiCheatTriggeredRef.current && !violationAlertShownRef.current) {
         violationAlertShownRef.current = true;
         Alert.alert('Bài thi đã tự động kết thúc!', exitTerminationNotice);
       }
@@ -589,6 +724,7 @@ export default function QuizExamScreen() {
             style: 'cancel',
             onPress: () => {
               isConfirmAlertOpenRef.current = false;
+              confirmAlertClosedAtRef.current = Date.now();
             },
           },
           {
@@ -596,6 +732,7 @@ export default function QuizExamScreen() {
             style: 'destructive',
             onPress: () => {
               isConfirmAlertOpenRef.current = false;
+              confirmAlertClosedAtRef.current = Date.now();
               void submitExam(
                 'AUTO_SUBMIT_ON_EXIT',
                 'Bài thi đã tự động kết thúc và chấm điểm ngay lập tức do thao tác rời khỏi phòng thi!',
@@ -607,6 +744,7 @@ export default function QuizExamScreen() {
           cancelable: true,
           onDismiss: () => {
             isConfirmAlertOpenRef.current = false;
+            confirmAlertClosedAtRef.current = Date.now();
           },
         },
       );
@@ -672,12 +810,14 @@ export default function QuizExamScreen() {
           style: 'cancel',
           onPress: () => {
             isConfirmAlertOpenRef.current = false;
+            confirmAlertClosedAtRef.current = Date.now();
           },
         },
         {
           text: 'Nộp bài',
           onPress: () => {
             isConfirmAlertOpenRef.current = false;
+            confirmAlertClosedAtRef.current = Date.now();
             void submitExam('USER_SUBMIT');
           },
         },
@@ -686,6 +826,7 @@ export default function QuizExamScreen() {
         cancelable: true,
         onDismiss: () => {
           isConfirmAlertOpenRef.current = false;
+          confirmAlertClosedAtRef.current = Date.now();
         },
       },
     );
@@ -737,15 +878,27 @@ export default function QuizExamScreen() {
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 3,
-                  backgroundColor: p.amberSoft,
+                  backgroundColor: violationCount > 0 ? p.roseSoft : p.amberSoft,
                   paddingHorizontal: 6,
                   paddingVertical: 2,
                   borderRadius: 999,
                 }}
               >
-                <Ionicons name="shield-checkmark" size={11} color={p.amber} />
-                <Text style={{ fontSize: 10, fontWeight: '800', color: p.amber }}>
-                  Giám sát
+                <Ionicons
+                  name={violationCount > 0 ? 'warning' : 'shield-checkmark'}
+                  size={11}
+                  color={violationCount > 0 ? p.rose : p.amber}
+                />
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontWeight: '800',
+                    color: violationCount > 0 ? p.rose : p.amber,
+                  }}
+                >
+                  {violationCount > 0
+                    ? `Cảnh cáo ${violationCount}/${MAX_LEAVE_WARNINGS + 1}`
+                    : 'Giám sát'}
                 </Text>
               </View>
             ) : null}
@@ -893,12 +1046,12 @@ export default function QuizExamScreen() {
           }}
           ListHeaderComponent={
             <View style={{ gap: 10 }}>
-              {/* Banner Cảnh báo Chế độ Phòng thi Nghiêm ngặt khi đang làm bài */}
+              {/* Banner Cảnh báo Chế độ Phòng thi khi đang làm bài */}
               {!result && !attemptId && !lockedByAntiCheat ? (
                 <Card
                   style={{
-                    backgroundColor: p.amberSoft,
-                    borderColor: p.amber,
+                    backgroundColor: violationCount > 0 ? p.roseSoft : p.amberSoft,
+                    borderColor: violationCount > 0 ? p.rose : p.amber,
                     flexDirection: 'row',
                     alignItems: 'flex-start',
                     gap: 10,
@@ -906,9 +1059,9 @@ export default function QuizExamScreen() {
                   }}
                 >
                   <Ionicons
-                    name="shield-checkmark"
+                    name={violationCount > 0 ? 'warning' : 'shield-checkmark'}
                     size={20}
-                    color={p.amber}
+                    color={violationCount > 0 ? p.rose : p.amber}
                     style={{ marginTop: 1 }}
                   />
                   <Text
@@ -919,14 +1072,28 @@ export default function QuizExamScreen() {
                       color: p.text,
                     }}
                   >
-                    <Text style={{ fontWeight: '800', color: p.amber }}>
-                      Chế độ phòng thi nghiêm ngặt đang bật:{' '}
-                    </Text>
-                    Nếu em thoát ứng dụng, chuyển sang ứng dụng khác hoặc chia đôi màn hình khi đang làm bài, hệ thống sẽ{' '}
-                    <Text style={{ fontWeight: '800' }}>
-                      kết thúc bài thi ngay lập tức
-                    </Text>{' '}
-                    và chấm điểm các câu đã làm!
+                    {violationCount > 0 ? (
+                      <>
+                        <Text style={{ fontWeight: '800', color: p.rose }}>
+                          Đã ghi nhận cảnh cáo ({violationCount}/{MAX_LEAVE_WARNINGS + 1}):{' '}
+                        </Text>
+                        Nếu em rời khỏi màn hình phòng thi thêm 1 lần nữa hoặc rời ứng dụng quá 15 giây, hệ thống sẽ{' '}
+                        <Text style={{ fontWeight: '800' }}>
+                          tự động kết thúc và chấm điểm ngay!
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={{ fontWeight: '800', color: p.amber }}>
+                          Chế độ phòng thi đang bật:{' '}
+                        </Text>
+                        Chỉnh độ sáng hoặc từ chối cuộc gọi nhanh (&lt; 4 giây) không bị tính lỗi. Rời ứng dụng lần 1 sẽ bị cảnh cáo (1/2),{' '}
+                        <Text style={{ fontWeight: '800' }}>
+                          vi phạm lần 2 hoặc rời quá 15 giây
+                        </Text>{' '}
+                        hệ thống sẽ tự động kết thúc bài thi và chấm điểm!
+                      </>
+                    )}
                   </Text>
                 </Card>
               ) : null}
@@ -1016,7 +1183,7 @@ export default function QuizExamScreen() {
               idx={item.idx}
               selected={answers[item.q.id] || ''}
               qr={result?.resultsMap[item.q.id]}
-              hasResult={Boolean(result) || lockedByAntiCheat}
+              hasResult={Boolean(result) || lockedByAntiCheat || submitting}
               onAnswerChange={handleAnswerChange}
             />
           )}

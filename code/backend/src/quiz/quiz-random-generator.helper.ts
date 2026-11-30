@@ -7,6 +7,248 @@ export interface GeneratedQuizQuestionItem {
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'ADVANCED';
 }
 
+const CONNECTOR_STOP_WORDS = new Set([
+  'va',
+  'la',
+  'cua',
+  'cac',
+  'nhung',
+  'trong',
+  'cho',
+  'voi',
+  'theo',
+  'khi',
+  'thi',
+  'sau',
+  'day',
+  'nhau',
+  'khac',
+  'thuoc',
+  'duoc',
+  'khong',
+  'phai',
+  'hoac',
+  'nhu',
+  'nay',
+  'kia',
+  've',
+  'ra',
+  'di',
+  'ma',
+  'bi',
+  'da',
+  'se',
+  'ta',
+  'em',
+  'and',
+  'the',
+  'our',
+  'for',
+  'with',
+  'of',
+  'in',
+  'to',
+  'on',
+  'at',
+  'is',
+  'or',
+  'as',
+  'by',
+  'be',
+  'chuong',
+  'bai',
+  'unit',
+  'units',
+  'mon',
+  'lop',
+  'khoi',
+  'sgk',
+  'ket',
+  'noi',
+  'tri',
+  'thuc',
+  'cuoc',
+  'song',
+  'muc',
+  'trac',
+  'nghiem',
+  'luan',
+  'ii',
+  'iii',
+  'iv',
+  'vi',
+  'vii',
+  'viii',
+  'ix',
+]);
+
+const UNIGRAM_STOP_WORDS = new Set([
+  ...CONNECTOR_STOP_WORDS,
+  'phan',
+  'chu',
+  'chuyen',
+  'hoc',
+  'tap',
+  'nang',
+  'cao',
+  'boi',
+  'duong',
+  'ban',
+  'mot',
+  'hai',
+  'hinh',
+  'tinh',
+  'quy',
+  'tac',
+  'khai',
+  'niem',
+  'phep',
+  'dung',
+  'sai',
+  'bang',
+  'lon',
+  'hon',
+  'nho',
+  'nhat',
+  'truoc',
+  'giua',
+  'ngoai',
+  'duoi',
+  'tren',
+  'hieu',
+  'biet',
+  'van',
+  'tong',
+  'tich',
+  'thuong',
+  'qua',
+  'dai',
+  'rong',
+  'gia',
+  'cach',
+  'loai',
+  'nhom',
+  'chinh',
+  'phuong',
+  'phap',
+  'dieu',
+  'kien',
+  'luat',
+  'chuan',
+  'xac',
+]);
+
+export function normalizeVietnameseText(input: string): string {
+  return (input || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase();
+}
+
+function extractScopeKeywords(text: string): Set<string> {
+  const normalized = normalizeVietnameseText(text)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const rawWords = normalized
+    .split(' ')
+    .filter((w) => w.length >= 2 && !/^\d+$/.test(w));
+
+  const tokens = new Set<string>();
+
+  // Informative unigrams (length >= 3 and not overly generic)
+  for (const w of rawWords) {
+    if (w.length >= 3 && !UNIGRAM_STOP_WORDS.has(w)) {
+      tokens.add(w);
+    }
+  }
+
+  // Informative Vietnamese 2-word bigrams (preserves 2-letter roots like "so nguyen", "phan so", "hinh thoi", "do dai", "tu lay")
+  for (let i = 0; i < rawWords.length - 1; i++) {
+    const a = rawWords[i];
+    const b = rawWords[i + 1];
+    if (CONNECTOR_STOP_WORDS.has(a) || CONNECTOR_STOP_WORDS.has(b)) continue;
+    if (UNIGRAM_STOP_WORDS.has(a) && UNIGRAM_STOP_WORDS.has(b)) continue;
+    tokens.add(`${a} ${b}`);
+  }
+
+  return tokens;
+}
+
+export function buildScopeMatcher(
+  selectedLessons: { title: string; content: string | null }[],
+  unselectedLessons: { title: string; content: string | null }[],
+  extraTopic?: string,
+) {
+  const selectedTitleTokens = new Set<string>();
+  const selectedTokens = new Set<string>();
+
+  for (const l of selectedLessons) {
+    for (const tok of extractScopeKeywords(l.title)) {
+      selectedTitleTokens.add(tok);
+      selectedTokens.add(tok);
+    }
+    for (const tok of extractScopeKeywords(l.content || '')) {
+      selectedTokens.add(tok);
+    }
+  }
+  if (extraTopic?.trim()) {
+    for (const tok of extractScopeKeywords(extraTopic)) {
+      selectedTitleTokens.add(tok);
+      selectedTokens.add(tok);
+    }
+  }
+
+  const unselectedOnlyTitleTokens = new Set<string>();
+  const unselectedOnlyTokens = new Set<string>();
+  for (const l of unselectedLessons) {
+    for (const tok of extractScopeKeywords(l.title)) {
+      if (!selectedTokens.has(tok)) {
+        unselectedOnlyTitleTokens.add(tok);
+        unselectedOnlyTokens.add(tok);
+      }
+    }
+    for (const tok of extractScopeKeywords(l.content || '')) {
+      if (!selectedTokens.has(tok)) {
+        unselectedOnlyTokens.add(tok);
+      }
+    }
+  }
+
+  return (text: string): boolean => {
+    if (selectedTokens.size === 0) return true;
+    const norm = ` ${normalizeVietnameseText(text)
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()} `;
+    let selectedScore = 0;
+    let unselectedScore = 0;
+
+    for (const tok of selectedTokens) {
+      if (norm.includes(` ${tok} `)) {
+        const isBigram = tok.includes(' ');
+        const inTitle = selectedTitleTokens.has(tok);
+        selectedScore +=
+          (isBigram ? 4 : 1) + (inTitle ? (isBigram ? 3 : 2) : 0);
+      }
+    }
+    for (const tok of unselectedOnlyTokens) {
+      if (norm.includes(` ${tok} `)) {
+        const isBigram = tok.includes(' ');
+        const inTitle = unselectedOnlyTitleTokens.has(tok);
+        unselectedScore +=
+          (isBigram ? 4 : 1) + (inTitle ? (isBigram ? 3 : 2) : 0);
+      }
+    }
+
+    if (selectedScore === 0) return false;
+    return selectedScore >= unselectedScore * 1.25;
+  };
+}
+
 function randomInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
@@ -738,56 +980,142 @@ export function buildRandomizedFullExamQuestions(params: {
     correctOption: string;
     explanation: string;
   }[];
+  priorityAiQuestions?: {
+    content: string;
+    options: string[];
+    correctOption: string;
+    explanation: string;
+  }[];
   lessons: { title: string; content: string | null }[];
+  unselectedLessons?: { title: string; content: string | null }[];
+  strictScope?: boolean;
+  topic?: string;
 }): GeneratedQuizQuestionItem[] {
-  const { subjectName, grade, numQuestions, seedQuestions, lessons } = params;
+  const {
+    subjectName,
+    grade,
+    numQuestions,
+    seedQuestions,
+    priorityAiQuestions = [],
+    lessons,
+    unselectedLessons = [],
+    strictScope = false,
+    topic,
+  } = params;
   const totalTarget = Math.min(Math.max(numQuestions || 35, 1), 60);
+  const matchesScope = strictScope
+    ? buildScopeMatcher(lessons, unselectedLessons, topic)
+    : () => true;
 
   const easyPool: GeneratedQuizQuestionItem[] = [];
   const mediumPool: GeneratedQuizQuestionItem[] = [];
   const hardPool: GeneratedQuizQuestionItem[] = [];
   const advancedEssayPool: GeneratedQuizQuestionItem[] = [];
 
-  // 1. Chuyển đổi các câu hỏi gốc của môn học (đảo thứ tự đáp án ngẫu nhiên)
-  shuffleArray(seedQuestions).forEach((sq, idx) => {
+  const pushQuestionToDifficultyPool = (
+    sq: {
+      content: string;
+      options: string[];
+      correctOption: string;
+      explanation: string;
+    },
+    idx: number,
+    prioritize = false,
+  ) => {
+    const isEssay =
+      !Array.isArray(sq.options) ||
+      sq.options.length < 2 ||
+      sq.content.includes('[Tự luận');
+
+    if (isEssay) {
+      const hasPrefix = sq.content.startsWith('[');
+      const item: GeneratedQuizQuestionItem = {
+        content: hasPrefix
+          ? sq.content
+          : `[Mức 4: Vận dụng cao - Khó] [Tự luận] ${sq.content}`,
+        options: [],
+        correctOption: sq.correctOption,
+        explanation: sq.explanation,
+        questionType: 'ESSAY',
+        difficulty: 'ADVANCED',
+      };
+      if (prioritize) advancedEssayPool.unshift(item);
+      else advancedEssayPool.push(item);
+      return;
+    }
+
     const isAdv =
+      sq.content.includes('Mức 3') ||
+      sq.content.includes('Mức 4') ||
+      sq.content.includes('Vận dụng') ||
       sq.content.includes('Nâng cao') ||
       sq.content.includes('Chuyên') ||
       sq.content.includes('Advanced');
-    const cleanText = sq.content.replace(/^\[[^\]]+\]\s*/, '');
+    const isMediumTag =
+      sq.content.includes('Mức 2') || sq.content.includes('Thông hiểu');
+    const isEasyTag =
+      sq.content.includes('Mức 1') || sq.content.includes('Nhận biết');
+
+    const cleanText = sq.content
+      .replace(/^\[[^\]]+\]\s*/g, '')
+      .replace(/^\[[^\]]+\]\s*/g, '');
     const shuffledOpts = shuffleArray(sq.options);
 
+    let item: GeneratedQuizQuestionItem;
+    let targetPool: GeneratedQuizQuestionItem[];
     if (isAdv) {
-      hardPool.push({
+      item = {
         content: `[Mức 3: Vận dụng - Khá] [Trắc nghiệm] ${cleanText}`,
         options: shuffledOpts,
         correctOption: sq.correctOption,
         explanation: sq.explanation,
         questionType: 'MULTIPLE_CHOICE',
         difficulty: 'HARD',
-      });
-    } else if (idx % 2 === 0) {
-      easyPool.push({
-        content: `[Mức 1: Nhận biết - Dễ] [Trắc nghiệm] ${cleanText}`,
-        options: shuffledOpts,
-        correctOption: sq.correctOption,
-        explanation: sq.explanation,
-        questionType: 'MULTIPLE_CHOICE',
-        difficulty: 'EASY',
-      });
-    } else {
-      mediumPool.push({
+      };
+      targetPool = hardPool;
+    } else if (isMediumTag || (!isEasyTag && idx % 2 === 1)) {
+      item = {
         content: `[Mức 2: Thông hiểu - Trung bình] [Trắc nghiệm] ${cleanText}`,
         options: shuffledOpts,
         correctOption: sq.correctOption,
         explanation: sq.explanation,
         questionType: 'MULTIPLE_CHOICE',
         difficulty: 'MEDIUM',
-      });
+      };
+      targetPool = mediumPool;
+    } else {
+      item = {
+        content: `[Mức 1: Nhận biết - Dễ] [Trắc nghiệm] ${cleanText}`,
+        options: shuffledOpts,
+        correctOption: sq.correctOption,
+        explanation: sq.explanation,
+        questionType: 'MULTIPLE_CHOICE',
+        difficulty: 'EASY',
+      };
+      targetPool = easyPool;
     }
-  });
 
-  // 2. Khai thác từng mệnh đề kiến thức trong các bài giảng (Lessons) của môn học để tạo câu hỏi Đa mức độ & Tự luận
+    if (prioritize) targetPool.unshift(item);
+    else targetPool.push(item);
+  };
+
+  // 1a. Đưa các câu hỏi AI vừa sinh riêng cho các chương đã chọn vào ưu tiên cao nhất
+  priorityAiQuestions.forEach((sq, idx) =>
+    pushQuestionToDifficultyPool(sq, idx, true),
+  );
+
+  // 1b. Chuyển đổi các câu hỏi gốc của môn học (đã lọc theo chương khi strictScope = true)
+  const scopedSeeds = strictScope
+    ? seedQuestions.filter((sq) =>
+        matchesScope(`${sq.content} ${sq.explanation || ''}`),
+      )
+    : seedQuestions;
+
+  shuffleArray(scopedSeeds).forEach((sq, idx) =>
+    pushQuestionToDifficultyPool(sq, idx, false),
+  );
+
+  // 2. Khai thác từng mệnh đề kiến thức trong các bài giảng (Lessons) ĐÃ CHỌN của môn học
   const allStatements: {
     lessonTitle: string;
     statement: string;
@@ -795,7 +1123,7 @@ export function buildRandomizedFullExamQuestions(params: {
   }[] = [];
   lessons.forEach((l) => {
     const isAdv = l.title.includes('Nâng cao') || l.title.includes('Chuyên đề');
-    const lines = (l.content || '')
+    const rawLines = (l.content || '')
       .split('\n')
       .map((s) =>
         s
@@ -803,10 +1131,27 @@ export function buildRandomizedFullExamQuestions(params: {
           .replace(/^[-+•]|\d+\.\s*/g, '')
           .trim(),
       )
-      .filter((s) => s.length >= 25);
+      .filter((s) => s.length >= 20);
 
-    lines.forEach((st) => {
-      allStatements.push({ lessonTitle: l.title, statement: st, isAdv });
+    // Split multi-clause sentences (separated by "; ") into granular facts when scoped so 1 chapter yields rich questions
+    const granularFacts: string[] = [];
+    for (const line of rawLines) {
+      granularFacts.push(line);
+      if (strictScope && line.includes('; ')) {
+        const subParts = line
+          .split(/;\s+/)
+          .map((p) => p.trim())
+          .filter((p) => p.length >= 28 && p.length < line.length - 10);
+        granularFacts.push(...subParts);
+      }
+    }
+
+    const seen = new Set<string>();
+    granularFacts.forEach((st) => {
+      if (!seen.has(st)) {
+        seen.add(st);
+        allStatements.push({ lessonTitle: l.title, statement: st, isAdv });
+      }
     });
   });
 
@@ -825,7 +1170,7 @@ export function buildRandomizedFullExamQuestions(params: {
         ? item.statement.substring(0, 177) + '...'
         : item.statement;
 
-    // Lấy các mệnh đề của bài khác hoặc câu nhiễu làm phương án sai
+    // Lấy câu nhiễu làm phương án sai
     const otherDistractors = shuffleArray(distractorPool).slice(0, 3);
     const options = shuffleArray([shortCorrect, ...otherDistractors]);
 
@@ -869,12 +1214,18 @@ export function buildRandomizedFullExamQuestions(params: {
     }
   });
 
-  // 3. Bổ sung bộ câu hỏi biến thiên số liệu động (Parametric Questions) để đảm bảo đủ 30-50 câu luôn mới
-  const parametricItems = buildParametricSubjectQuestions(
+  // 3. Bổ sung bộ câu hỏi biến thiên số liệu động (Parametric Questions) — KHI CHỌN CHƯƠNG, CHỈ GIỮ CÂU THUỘC CHƯƠNG ĐÃ CHỌN!
+  const rawParametricItems = buildParametricSubjectQuestions(
     subjectName,
     grade,
     totalTarget,
   );
+  const parametricItems = strictScope
+    ? rawParametricItems.filter((pItem) =>
+        matchesScope(`${pItem.content} ${pItem.explanation}`),
+      )
+    : rawParametricItems;
+
   parametricItems.forEach((pItem) => {
     if (pItem.questionType === 'ESSAY') {
       advancedEssayPool.push(pItem);
@@ -887,7 +1238,33 @@ export function buildRandomizedFullExamQuestions(params: {
     }
   });
 
-  // Якщо các môn xã hội cần thêm biến thể câu hỏi tình huống & tự luận để đủ 50 câu
+  // Loại bỏ câu hỏi trùng nội dung giữa các nguồn trước khi đếm bù
+  const seenContent = new Set<string>();
+  const dedupePool = (pool: GeneratedQuizQuestionItem[]) => {
+    const out: GeneratedQuizQuestionItem[] = [];
+    for (const q of pool) {
+      const key = q.content.trim().toLowerCase();
+      if (!seenContent.has(key)) {
+        seenContent.add(key);
+        out.push(q);
+      }
+    }
+    return out;
+  };
+  const dedupEasy = dedupePool(easyPool);
+  const dedupMedium = dedupePool(mediumPool);
+  const dedupHard = dedupePool(hardPool);
+  const dedupEssay = dedupePool(advancedEssayPool);
+  easyPool.length = 0;
+  easyPool.push(...dedupEasy);
+  mediumPool.length = 0;
+  mediumPool.push(...dedupMedium);
+  hardPool.length = 0;
+  hardPool.push(...dedupHard);
+  advancedEssayPool.length = 0;
+  advancedEssayPool.push(...dedupEssay);
+
+  // Bổ sung câu hỏi tình huống & tự luận TỪ ĐÚNG CÁC CHƯƠNG ĐÃ CHỌN nếu chưa đủ số lượng mục tiêu
   let extraCounter = 1;
   while (
     easyPool.length +
@@ -897,24 +1274,31 @@ export function buildRandomizedFullExamQuestions(params: {
     totalTarget + 10
   ) {
     const refLesson = lessons[extraCounter % Math.max(lessons.length, 1)] || {
-      title: `Chuyên đề ${subjectName} ${grade}`,
+      title: topic?.trim() || `Chuyên đề ${subjectName} ${grade}`,
       content: `Nắm vững lý thuyết và vận dụng giải bài tập ${subjectName} lớp ${grade}.`,
     };
-    const lines = (refLesson.content || '').split('\n').filter(Boolean);
+    const lines = (refLesson.content || '')
+      .split(/\n|;\s+/)
+      .map((s) => s.replace(/^[-+•]|\d+\.\s*/g, '').trim())
+      .filter((s) => s.length >= 18);
     const fact =
       lines[extraCounter % Math.max(lines.length, 1)] ||
       `Kiến thức trọng tâm ${refLesson.title}`;
     const cleanFact = fact.replace(/^\d+\.\s*/, '').trim();
 
     if (extraCounter % 5 === 0) {
-      advancedEssayPool.push({
-        content: `[Mức 4: Vận dụng cao - Khó] [Tự luận - TĐ #${extraCounter}] Dựa vào "${refLesson.title}" (Môn ${subjectName} lớp ${grade}), em hãy phân tích ngắn gọn ý nghĩa hoặc cách vận dụng nội dung: "${cleanFact.substring(0, 120)}..."`,
-        options: [],
-        correctOption: cleanFact,
-        explanation: `Lời giải chuẩn theo "${refLesson.title}": ${cleanFact}`,
-        questionType: 'ESSAY',
-        difficulty: 'ADVANCED',
-      });
+      const content = `[Mức 4: Vận dụng cao - Khó] [Tự luận - TĐ #${extraCounter}] Dựa vào "${refLesson.title}" (Môn ${subjectName} lớp ${grade}), em hãy phân tích ngắn gọn ý nghĩa hoặc cách vận dụng nội dung: "${cleanFact.substring(0, 120)}..."`;
+      if (!seenContent.has(content.trim().toLowerCase())) {
+        seenContent.add(content.trim().toLowerCase());
+        advancedEssayPool.push({
+          content,
+          options: [],
+          correctOption: cleanFact,
+          explanation: `Lời giải chuẩn theo "${refLesson.title}": ${cleanFact}`,
+          questionType: 'ESSAY',
+          difficulty: 'ADVANCED',
+        });
+      }
     } else {
       const dOpts = shuffleArray(distractorPool).slice(0, 3);
       const qOpts = shuffleArray([cleanFact, ...dOpts]);
@@ -937,19 +1321,24 @@ export function buildRandomizedFullExamQuestions(params: {
           : diffLevel === 'MEDIUM'
             ? mediumPool
             : hardPool;
-      targetArr.push({
-        content: `${label} [Trắc nghiệm - Mã biến thể #${randomInt(100, 999)}] Trong "${refLesson.title}" (${subjectName} ${grade}), nội dung nào sau đây là chuẩn xác nhất?`,
-        options: qOpts,
-        correctOption: cleanFact,
-        explanation: `Theo tài liệu "${refLesson.title}": ${cleanFact}`,
-        questionType: 'MULTIPLE_CHOICE',
-        difficulty: diffLevel,
-      });
+      const content = `${label} [Trắc nghiệm - Ý #${extraCounter}] Trong "${refLesson.title}" (${subjectName} ${grade}), nội dung nào sau đây là chuẩn xác nhất?`;
+      if (!seenContent.has(content.trim().toLowerCase())) {
+        seenContent.add(content.trim().toLowerCase());
+        targetArr.push({
+          content,
+          options: qOpts,
+          correctOption: cleanFact,
+          explanation: `Theo tài liệu "${refLesson.title}": ${cleanFact}`,
+          questionType: 'MULTIPLE_CHOICE',
+          difficulty: diffLevel,
+        });
+      }
     }
     extraCounter++;
   }
 
   // 4. Phân bổ số lượng câu hỏi theo đúng ma trận đề từ Dễ đến Khó (80% Trắc nghiệm + 20% Tự luận)
+  // Giữ các câu AI mới sinh ở đầu pool (ưu tiên được chọn trước các câu template dự phòng)
   const essayCount =
     totalTarget >= 10 ? Math.max(2, Math.round(totalTarget * 0.2)) : 1;
   const mcCount = totalTarget - essayCount;
@@ -958,10 +1347,24 @@ export function buildRandomizedFullExamQuestions(params: {
   const mediumCount = Math.round(mcCount * 0.35);
   const hardCount = Math.max(0, mcCount - easyCount - mediumCount);
 
-  const selectedEasy = shuffleArray(easyPool).slice(0, easyCount);
-  const selectedMedium = shuffleArray(mediumPool).slice(0, mediumCount);
-  const selectedHard = shuffleArray(hardPool).slice(0, hardCount);
-  const selectedEssay = shuffleArray(advancedEssayPool).slice(0, essayCount);
+  const pickWithPriority = (
+    pool: GeneratedQuizQuestionItem[],
+    count: number,
+  ) => {
+    if (priorityAiQuestions.length === 0) {
+      return shuffleArray(pool).slice(0, count);
+    }
+    // Preserve leading AI questions, shuffle the remainder
+    const aiLeadCount = Math.min(pool.length, Math.ceil(count * 0.7));
+    const head = pool.slice(0, aiLeadCount);
+    const tail = shuffleArray(pool.slice(aiLeadCount));
+    return [...head, ...tail].slice(0, count);
+  };
+
+  const selectedEasy = pickWithPriority(easyPool, easyCount);
+  const selectedMedium = pickWithPriority(mediumPool, mediumCount);
+  const selectedHard = pickWithPriority(hardPool, hardCount);
+  const selectedEssay = pickWithPriority(advancedEssayPool, essayCount);
 
   // Sắp xếp đề thi tăng dần độ khó: Nhận biết (Dễ) -> Thông hiểu (TB) -> Vận dụng (Khá) -> Tự luận / Vận dụng cao (Khó)
   const combined = [
