@@ -409,8 +409,8 @@ export default function TakeQuizPage() {
         </div>
       )}
 
-      {/* Sticky Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-8 gap-4 bg-white dark:bg-gray-900 p-4 sm:p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-800 sticky top-4 z-10">
+      {/* Header Đề thi (cuộn tự nhiên, không che mất nội dung câu hỏi) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4 bg-white dark:bg-gray-900 p-4 sm:p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-800">
         <div>
           {result ? (
             <Link
@@ -767,9 +767,9 @@ export default function TakeQuizPage() {
         })}
       </div>
 
-      {/* Nút Nộp bài dưới cùng */}
-      {!result && (
-        <div className="mt-8 flex justify-end">
+      {/* Nút Nộp bài dưới cùng hoặc điều hướng sau khi xem hết bài */}
+      {!result ? (
+        <div className="mt-8 flex justify-end pb-12">
           <button
             onClick={handleManualSubmit}
             disabled={submitting || timeLeft === 0}
@@ -779,6 +779,50 @@ export default function TakeQuizPage() {
             {submitting
               ? "Đang chấm bài..."
               : `Nộp bài & Chấm điểm (${answeredCount}/${totalQuestionCount} câu)`}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href={APP_ROUTES.PRACTICE}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-sm font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-all shadow-xs"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Quay về Kho đề & Lịch sử đã làm
+          </Link>
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            className="px-5 py-3 rounded-2xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-bold text-gray-700 dark:text-gray-200 transition-all"
+          >
+            ↑ Lên đầu trang
+          </button>
+        </div>
+      )}
+
+      {/* Thanh đồng hồ gọn gàng góc dưới phải khi đang làm bài (không che đề ở phía trên) */}
+      {!result && (
+        <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border border-gray-200 dark:border-gray-700 shadow-lg">
+          <div
+            className={`flex items-center gap-1.5 font-mono text-sm font-extrabold ${
+              timeLeft < 60
+                ? "text-red-600 animate-pulse"
+                : "text-indigo-600 dark:text-indigo-400"
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            <span>{formatTime(timeLeft)}</span>
+          </div>
+          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+            • {answeredCount}/{totalQuestionCount}
+          </span>
+          <button
+            type="button"
+            onClick={handleManualSubmit}
+            disabled={submitting || timeLeft === 0}
+            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50"
+          >
+            {submitting ? "Đang chấm..." : "Nộp bài"}
           </button>
         </div>
       )}
