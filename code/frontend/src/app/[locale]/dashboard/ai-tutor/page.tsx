@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { fetchApi, fetchApiStream } from "@/lib/api-client";
+import { PENDING_AI_TUTOR_PROMPT_KEY } from "@/lib/format-formula";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -558,6 +559,9 @@ function AITutorContent() {
   const initialSubjectName = searchParams.get("subjectName");
   const initialGrade = searchParams.get("grade");
   const initialDocName = searchParams.get("docName");
+  const initialAutoAsk = searchParams.get("autoAsk") === "1";
+  const initialAskNonce = searchParams.get("askNonce") || "";
+  const initialPrefill = searchParams.get("prefill") || "";
   const initializedSubjectKeyRef = useRef<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -611,19 +615,182 @@ function AITutorContent() {
     loadSessions();
   }, []);
 
-  // Tự động khởi tạo phiên Gia sư AI gắn đúng môn học & lời chào chuyên môn khi bấm "Hỏi AI" từ một môn cụ thể
+  const streamPromptToSession = async (
+    rawContent: string,
+    overrideSessionId?: string | null,
+    overrideSubjectId?: string | null,
+  ) => {
+    const content = rawContent.trim();
+    if (!content) return;
+
+    const userMessage: ChatMessage = {
+      id: `${Date.now()}-u`,
+      role: "user",
+      content,
+    };
+
+    setMessages((prev) => [...prev, userMessage]);
+    setInputText("");
+    setLoading(true);
+
+    const aiMsgId = `${Date.now() + 1}-a`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: aiMsgId,
+        role: "assistant",
+        content: "",
+      },
+    ]);
+
+    try {
+      let currentSessionId = overrideSessionId ?? sessionId;
+
+      if (!currentSessionId) {
+        const session = await fetchApi<{
+          id: string;
+          title: string;
+          createdAt: string;
+          subject?: { id: string; name: string; grade?: number | null } | null;
+        }>(API_ENDPOINTS.CHAT.SESSION, {
+          method: "POST",
+          body: JSON.stringify({
+            ...(overrideSubjectId ? { subjectId: overrideSubjectId } : {}),
+            title: userMessage.content.substring(0, 60),
+          }),
+        });
+        currentSessionId = session.id;
+        setSessionId(session.id);
+        setSessions((prev) => [
+          {
+            id: session.id,
+            title: session.title,
+            createdAt: session.createdAt,
+            subject: session.subject || null,
+          },
+          ...prev.filter((s) => s.id !== session.id),
+        ]);
+      }
+
+      const response = await fetchApiStream(
+        `/chat/session/${currentSessionId}/message-stream`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            content: userMessage.content,
+            role: "user",
+          }),
+        },
+      );
+
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder("utf-8");
+
+      if (!reader) throw new Error("No reader available");
+
+      let done = false;
+      let aiText = "";
+      let sseBuffer = "";
+
+      while (!done) {
+        const { value, done: readerDone } = await reader.read();
+        done = readerDone;
+
+        if (value) {
+          sseBuffer += decoder.decode(value, { stream: true });
+          const lines = sseBuffer.split("\n");
+          sseBuffer = lines.pop() ?? "";
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (line.startsWith("data: ") && line !== "data: [DONE]") {
+              try {
+                const data = JSON.parse(line.slice(6));
+                if (data.error) {
+                  aiText =
+                    typeof data.error === "string"
+                      ? data.error
+                      : "Xin lỗi, Gia sư AI gặp sự cố khi xử lý yêu cầu.";
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === aiMsgId ? { ...msg, content: aiText } : msg,
+                    ),
+                  );
+                } else if (data.content) {
+                  aiText += data.content;
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === aiMsgId
+                        ? {
+                            ...msg,
+                            content: aiText,
+                            citations: data.citations || msg.citations,
+                          }
+                        : msg,
+                    ),
+                  );
+                } else if (data.citations) {
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === aiMsgId
+                        ? { ...msg, citations: data.citations }
+                        : msg,
+                    ),
+                  );
+                }
+              } catch {
+                // Ignore malformed JSON chunk
+              }
+            }
+          }
+        }
+      }
+    } catch (error: any) {
+      console.error("Chat error:", error);
+      const errMessage =
+        error?.message ||
+        "Xin lỗi, đã xảy ra lỗi trong quá trình kết nối với AI. Vui lòng thử lại sau.";
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === aiMsgId ? { ...msg, content: errMessage } : msg,
+        ),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Tự động khởi tạo phiên Gia sư AI gắn đúng môn học & tự động gửi câu hỏi sâu nếu đi từ câu làm sai trong đề thi
   useEffect(() => {
-    if (!initialSubjectId) return;
-    const initKey = `${initialSubjectId}_${initialDocName || ""}`;
+    if (!initialSubjectId && !initialAutoAsk) return;
+    const initKey = `${initialSubjectId || ""}_${initialDocName || ""}_${initialAutoAsk ? initialAskNonce || "auto" : ""}`;
     if (initializedSubjectKeyRef.current === initKey) return;
     initializedSubjectKeyRef.current = initKey;
+
+    let pendingAutoPrompt = "";
+    if (initialAutoAsk) {
+      try {
+        const stored = sessionStorage.getItem(PENDING_AI_TUTOR_PROMPT_KEY);
+        if (stored) {
+          pendingAutoPrompt = stored.trim();
+          sessionStorage.removeItem(PENDING_AI_TUTOR_PROMPT_KEY);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (!pendingAutoPrompt && initialPrefill.trim()) {
+        pendingAutoPrompt = initialPrefill.trim();
+      }
+    }
 
     const initSubjectSession = async () => {
       setLoading(true);
       try {
-        const title = initialSubjectName
-          ? `Gia sư ${initialSubjectName}${initialGrade ? ` (Lớp ${initialGrade})` : ""}`
-          : undefined;
+        const title = pendingAutoPrompt
+          ? `Giải thích câu sai${initialSubjectName ? ` - ${initialSubjectName}` : ""}`
+          : initialSubjectName
+            ? `Gia sư ${initialSubjectName}${initialGrade ? ` (Lớp ${initialGrade})` : ""}`
+            : undefined;
         const created = await fetchApi<{
           id: string;
           title: string;
@@ -639,7 +806,7 @@ function AITutorContent() {
         }>(API_ENDPOINTS.CHAT.SESSION, {
           method: "POST",
           body: JSON.stringify({
-            subjectId: initialSubjectId,
+            ...(initialSubjectId ? { subjectId: initialSubjectId } : {}),
             title,
           }),
         });
@@ -647,7 +814,7 @@ function AITutorContent() {
         setSessionId(created.id);
         setActiveSubject(
           created.subject ||
-            (initialSubjectName
+            (initialSubjectId && initialSubjectName
               ? {
                   id: initialSubjectId,
                   name: initialSubjectName,
@@ -675,6 +842,16 @@ function AITutorContent() {
               }))
             : [],
         );
+
+        if (pendingAutoPrompt) {
+          await streamPromptToSession(
+            pendingAutoPrompt,
+            created.id,
+            initialSubjectId,
+          );
+          return;
+        }
+
         if (initialDocName) {
           setInputText(
             `Thầy/Cô giúp em tóm tắt những kiến thức trọng tâm nhất trong tài liệu ${initialDocName} với ạ`,
@@ -687,8 +864,16 @@ function AITutorContent() {
       }
     };
 
-    initSubjectSession();
-  }, [initialSubjectId, initialSubjectName, initialGrade, initialDocName]);
+    void initSubjectSession();
+  }, [
+    initialSubjectId,
+    initialSubjectName,
+    initialGrade,
+    initialDocName,
+    initialAutoAsk,
+    initialAskNonce,
+    initialPrefill,
+  ]);
 
   const handleSelectSession = async (id: string) => {
     setSessionId(id);
@@ -777,124 +962,7 @@ function AITutorContent() {
 
   const handleSendMessage = async () => {
     if (!inputText.trim() || loading) return;
-
-    const userMessage: ChatMessage = {
-      id: Date.now().toString(),
-      role: "user",
-      content: inputText.trim(),
-    };
-
-    setMessages((prev) => [...prev, userMessage]);
-    setInputText("");
-    setLoading(true);
-
-    const aiMsgId = (Date.now() + 1).toString();
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: aiMsgId,
-        role: "assistant",
-        content: "",
-      },
-    ]);
-
-    try {
-      let currentSessionId = sessionId;
-
-      if (!currentSessionId) {
-        const session = await fetchApi<{ id: string; title: string; createdAt: string }>(
-          API_ENDPOINTS.CHAT.SESSION,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              title: userMessage.content.substring(0, 50),
-            }),
-          },
-        );
-        currentSessionId = session.id;
-        setSessionId(session.id);
-        setSessions((prev) => [
-          { id: session.id, title: session.title, createdAt: session.createdAt },
-          ...prev,
-        ]);
-      }
-
-      const response = await fetchApiStream(`/chat/session/${currentSessionId}/message-stream`, {
-        method: "POST",
-        body: JSON.stringify({
-          content: userMessage.content,
-          role: "user",
-        }),
-      });
-
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder("utf-8");
-
-      if (!reader) throw new Error("No reader available");
-
-      let done = false;
-      let aiText = "";
-      let sseBuffer = "";
-
-      while (!done) {
-        const { value, done: readerDone } = await reader.read();
-        done = readerDone;
-
-        if (value) {
-          sseBuffer += decoder.decode(value, { stream: true });
-          const lines = sseBuffer.split("\n");
-          sseBuffer = lines.pop() ?? "";
-
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (line.startsWith("data: ") && line !== "data: [DONE]") {
-              try {
-                const data = JSON.parse(line.slice(6));
-                if (data.error) {
-                  aiText =
-                    typeof data.error === "string"
-                      ? data.error
-                      : "Xin lỗi, Gia sư AI gặp sự cố khi xử lý yêu cầu.";
-                  setMessages((prev) =>
-                    prev.map((msg) =>
-                      msg.id === aiMsgId ? { ...msg, content: aiText } : msg,
-                    ),
-                  );
-                } else if (data.content) {
-                  aiText += data.content;
-                  setMessages((prev) =>
-                    prev.map((msg) =>
-                      msg.id === aiMsgId
-                        ? { ...msg, content: aiText, citations: data.citations || msg.citations }
-                        : msg,
-                    ),
-                  );
-                } else if (data.citations) {
-                  setMessages((prev) =>
-                    prev.map((msg) =>
-                      msg.id === aiMsgId ? { ...msg, citations: data.citations } : msg,
-                    ),
-                  );
-                }
-              } catch {
-                // Ignore malformed JSON chunk
-              }
-            }
-          }
-        }
-      }
-    } catch (error: any) {
-      console.error("Chat error:", error);
-      const errMessage =
-        error?.message ||
-        "Xin lỗi, đã xảy ra lỗi trong quá trình kết nối với AI. Vui lòng thử lại sau.";
-      setMessages((prev) =>
-        prev.map((msg) => (msg.id === aiMsgId ? { ...msg, content: errMessage } : msg)),
-      );
-    } finally {
-      setLoading(false);
-    }
+    await streamPromptToSession(inputText.trim(), sessionId, activeSubject?.id || null);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

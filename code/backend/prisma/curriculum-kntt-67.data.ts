@@ -74,7 +74,8 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 5,
-        title: 'Chương VIII & IX: Hình học phẳng cơ bản, Dữ liệu và Xác suất thực nghiệm',
+        title:
+          'Chương VIII & IX: Hình học phẳng cơ bản, Dữ liệu và Xác suất thực nghiệm',
         content:
           '1. Điểm, đường thẳng, tia, đoạn thẳng, độ dài đoạn thẳng, trung điểm của đoạn thẳng (M nằm giữa A, B và MA = MB = AB/2).\n2. Góc, số đo góc: Góc nhọn (0° < α < 90°), góc vuông (90°), góc tù (90° < α < 180°), góc bẹt (180°).\n3. Thu thập, tổ chức dữ liệu, bảng thống kê, biểu đồ tranh, biểu đồ cột, biểu đồ cột kép.\n4. Kết quả có thể và sự kiện trong trò chơi, thí nghiệm; Xác suất thực nghiệm của sự kiện A bằng k/n (k là số lần sự kiện A xảy ra trong n lần thực nghiệm).',
       },
@@ -124,39 +125,49 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
     ],
     quiz: {
-      title: 'Kiểm tra Toán 6 - Kết nối tri thức: Số tự nhiên, Số nguyên & Hình học',
-      description: 'Đề kiểm tra kiến thức trọng tâm Toán lớp 6 theo bộ sách Kết nối tri thức với cuộc sống.',
+      title:
+        'Kiểm tra Toán 6 - Kết nối tri thức: Số tự nhiên, Số nguyên & Hình học',
+      description:
+        'Đề kiểm tra kiến thức trọng tâm Toán lớp 6 theo bộ sách Kết nối tri thức với cuộc sống.',
       duration: 15,
       questions: [
         {
           content: 'Tập hợp các số tự nhiên khác 0 được kí hiệu là gì?',
           options: ['N*', 'N', 'Z', 'Q'],
           correctOption: 'N*',
-          explanation: 'Theo SGK Toán 6 Kết nối tri thức (Chương I), N* = {1; 2; 3; ...} là tập hợp các số tự nhiên khác 0.',
+          explanation:
+            'Theo SGK Toán 6 Kết nối tri thức (Chương I), N* = {1; 2; 3; ...} là tập hợp các số tự nhiên khác 0.',
         },
         {
-          content: 'Kết quả của phép tính 2^3 . 2^2 viết dưới dạng một lũy thừa là:',
+          content:
+            'Kết quả của phép tính 2^3 . 2^2 viết dưới dạng một lũy thừa là:',
           options: ['2^5', '2^6', '4^5', '4^6'],
           correctOption: '2^5',
-          explanation: 'Khi nhân hai lũy thừa cùng cơ số, ta giữ nguyên cơ số và cộng các số mũ: 2^(3+2) = 2^5.',
+          explanation:
+            'Khi nhân hai lũy thừa cùng cơ số, ta giữ nguyên cơ số và cộng các số mũ: 2^(3+2) = 2^5.',
         },
         {
-          content: 'Trong các số tự nhiên sau, số nào là số nguyên tố chẵn duy nhất?',
+          content:
+            'Trong các số tự nhiên sau, số nào là số nguyên tố chẵn duy nhất?',
           options: ['2', '0', '1', '4'],
           correctOption: '2',
-          explanation: 'Số 2 chỉ có hai ước là 1 và 2 nên là số nguyên tố, đồng thời là số nguyên tố chẵn duy nhất.',
+          explanation:
+            'Số 2 chỉ có hai ước là 1 và 2 nên là số nguyên tố, đồng thời là số nguyên tố chẵn duy nhất.',
         },
         {
           content: 'Kết quả của phép nhân hai số nguyên (-12) . (-5) là:',
           options: ['60', '-60', '-17', '17'],
           correctOption: '60',
-          explanation: 'Tích của hai số nguyên cùng dấu âm là một số nguyên dương: (-12) . (-5) = 12 . 5 = 60.',
+          explanation:
+            'Tích của hai số nguyên cùng dấu âm là một số nguyên dương: (-12) . (-5) = 12 . 5 = 60.',
         },
         {
-          content: 'Một hình thoi có độ dài hai đường chéo lần lượt là 6 cm và 8 cm. Diện tích của hình thoi đó bằng:',
+          content:
+            'Một hình thoi có độ dài hai đường chéo lần lượt là 6 cm và 8 cm. Diện tích của hình thoi đó bằng:',
           options: ['24 cm²', '48 cm²', '14 cm²', '28 cm²'],
           correctOption: '24 cm²',
-          explanation: 'Diện tích hình thoi bằng nửa tích độ dài hai đường chéo: S = (6 . 8) / 2 = 24 (cm²).',
+          explanation:
+            'Diện tích hình thoi bằng nửa tích độ dài hai đường chéo: S = (6 . 8) / 2 = 24 (cm²).',
         },
       ],
     },
@@ -177,19 +188,22 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 2,
-        title: 'Bài 3, 4 & 5: Yêu thương và chia sẻ – Quê hương yêu dấu – Những nẻo đường xứ sở',
+        title:
+          'Bài 3, 4 & 5: Yêu thương và chia sẻ – Quê hương yêu dấu – Những nẻo đường xứ sở',
         content:
           '1. Truyện ngắn giàu tính nhân văn (Cô bé bán diêm - Andersen; Gió lạnh đầu mùa - Thạch Lam; Con chào mào - Mai Văn Phấn).\n2. Thơ lục bát: Thể thơ truyền thống dân tộc với cặp câu 6 tiếng và 8 tiếng, hiệp vần ở tiếng thứ 6 của câu lục với tiếng thứ 6 của câu bát, tiếng thứ 8 của câu bát với tiếng thứ 6 của câu lục tiếp theo (Chùm ca dao về quê hương đất nước; Chuyện cổ nước mình - Lâm Thị Mỹ Dạ).\n3. Du ký và Hồi ký: Ghi chép chân thực của người viết về cảnh vật, con người hoặc kỉ niệm đã trải qua (Cô Tô - Nguyễn Tuân; Hang Én - Hà My).',
       },
       {
         order: 3,
-        title: 'Bài 6 & Bài 7: Chuyện kể về những người anh hùng – Thế giới cổ tích',
+        title:
+          'Bài 6 & Bài 7: Chuyện kể về những người anh hùng – Thế giới cổ tích',
         content:
           '1. Truyền thuyết: Truyện dân gian kể về các nhân vật và sự kiện lịch sử thời quá khứ, thường có yếu tố kì ảo, thể hiện thái độ và cách đánh giá của nhân dân (Thánh Gióng; Sơn Tinh, Thủy Tinh; Sự tích Hồ Gươm).\n2. Truyện cổ tích: Truyện dân gian có yếu tố hoang đường, kì ảo, thể hiện ước mơ của nhân dân về chiến thắng của cái thiện đối với cái ác (Thạch Sanh; Cây khế; Vua chích chòe).',
       },
       {
         order: 4,
-        title: 'Bài 8, 9 & 10: Khác biệt và gần gũi – Trái Đất ngôi nhà chung – Cuốn sách tôi yêu',
+        title:
+          'Bài 8, 9 & 10: Khác biệt và gần gũi – Trái Đất ngôi nhà chung – Cuốn sách tôi yêu',
         content:
           '1. Văn bản nghị luận: Trình bày ý kiến, lí lẽ và bằng chứng thuyết phục về một vấn đề đời sống (Xem người ta kìa! - Lạc Thanh).\n2. Văn bản thông tin: Cung cấp thông tin khách quan, có nhan đề, sapo, đề mục, hình ảnh minh họa, số liệu (Trái Đất - cái nôi của sự sống; Các loài chung sống với nhau như thế nào?).\n3. Phương pháp đọc sách và viết bài trình bày ý kiến về một hiện tượng đời sống.',
       },
@@ -218,31 +232,60 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
     ],
     quiz: {
-      title: 'Kiểm tra Ngữ văn 6 - Kết nối tri thức: Truyện đồng thoại, Thơ lục bát & Dân gian',
-      description: 'Đề kiểm tra kiến thức Ngữ văn lớp 6 theo bộ sách Kết nối tri thức với cuộc sống.',
+      title:
+        'Kiểm tra Ngữ văn 6 - Kết nối tri thức: Truyện đồng thoại, Thơ lục bát & Dân gian',
+      description:
+        'Đề kiểm tra kiến thức Ngữ văn lớp 6 theo bộ sách Kết nối tri thức với cuộc sống.',
       duration: 15,
       questions: [
         {
-          content: 'Văn bản "Bài học đường đời đầu tiên" được trích từ tác phẩm nào của nhà văn Tô Hoài?',
-          options: ['Dế Mèn phiêu lưu kí', 'Quê người', 'O chuột', 'Chuyện cũ Hà Nội'],
+          content:
+            'Văn bản "Bài học đường đời đầu tiên" được trích từ tác phẩm nào của nhà văn Tô Hoài?',
+          options: [
+            'Dế Mèn phiêu lưu kí',
+            'Quê người',
+            'O chuột',
+            'Chuyện cũ Hà Nội',
+          ],
           correctOption: 'Dế Mèn phiêu lưu kí',
-          explanation: '"Bài học đường đời đầu tiên" trích từ chương I của truyện đồng thoại "Dế Mèn phiêu lưu kí" (Tô Hoài).',
+          explanation:
+            '"Bài học đường đời đầu tiên" trích từ chương I của truyện đồng thoại "Dế Mèn phiêu lưu kí" (Tô Hoài).',
         },
         {
-          content: 'Trong thể thơ lục bát truyền thống, tiếng thứ sáu của dòng lục hiệp vần với tiếng thứ mấy của dòng bát kế tiếp?',
-          options: ['Tiếng thứ sáu', 'Tiếng thứ tư', 'Tiếng thứ tám', 'Tiếng thứ hai'],
+          content:
+            'Trong thể thơ lục bát truyền thống, tiếng thứ sáu của dòng lục hiệp vần với tiếng thứ mấy của dòng bát kế tiếp?',
+          options: [
+            'Tiếng thứ sáu',
+            'Tiếng thứ tư',
+            'Tiếng thứ tám',
+            'Tiếng thứ hai',
+          ],
           correctOption: 'Tiếng thứ sáu',
-          explanation: 'Theo quy luật thơ lục bát, tiếng thứ 6 của dòng lục vần với tiếng thứ 6 của dòng bát, còn tiếng thứ 8 của dòng bát vần với tiếng thứ 6 của dòng lục tiếp theo.',
+          explanation:
+            'Theo quy luật thơ lục bát, tiếng thứ 6 của dòng lục vần với tiếng thứ 6 của dòng bát, còn tiếng thứ 8 của dòng bát vần với tiếng thứ 6 của dòng lục tiếp theo.',
         },
         {
-          content: 'Thể loại truyện dân gian nào kể về các nhân vật và sự kiện liên quan đến lịch sử thời quá khứ, thường có yếu tố kì ảo?',
-          options: ['Truyền thuyết', 'Truyện cổ tích', 'Truyện đồng thoại', 'Truyện ngụ ngôn'],
+          content:
+            'Thể loại truyện dân gian nào kể về các nhân vật và sự kiện liên quan đến lịch sử thời quá khứ, thường có yếu tố kì ảo?',
+          options: [
+            'Truyền thuyết',
+            'Truyện cổ tích',
+            'Truyện đồng thoại',
+            'Truyện ngụ ngôn',
+          ],
           correctOption: 'Truyền thuyết',
-          explanation: 'Truyền thuyết gắn với các nhân vật/sự kiện lịch sử quá khứ (như Thánh Gióng, Sự tích Hồ Gươm) và thể hiện thái độ tôn kính của nhân dân.',
+          explanation:
+            'Truyền thuyết gắn với các nhân vật/sự kiện lịch sử quá khứ (như Thánh Gióng, Sự tích Hồ Gươm) và thể hiện thái độ tôn kính của nhân dân.',
         },
         {
-          content: 'Từ "xanh xao" thuộc loại từ nào xét theo cấu tạo từ tiếng Việt?',
-          options: ['Từ láy', 'Từ đơn', 'Từ ghép đẳng lập', 'Từ ghép chính phụ'],
+          content:
+            'Từ "xanh xao" thuộc loại từ nào xét theo cấu tạo từ tiếng Việt?',
+          options: [
+            'Từ láy',
+            'Từ đơn',
+            'Từ ghép đẳng lập',
+            'Từ ghép chính phụ',
+          ],
           correctOption: 'Từ láy',
           explanation: '"Xanh xao" là từ láy phụ âm đầu (x).',
         },
@@ -261,25 +304,28 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
         order: 1,
         title: 'Units 1 - 3: My New School, My House & My Friends',
         content:
-          '1. Vocabulary: School things & activities, Types of house, rooms & furniture, Body parts, appearance & personality adjectives.\n2. Grammar:\n- The Present Simple (Thì hiện tại đơn): S + V(s/es) diễn tả thói quen, sự thật hiển nhiên; Trạng từ tần suất (always, usually, often, sometimes, never).\n- Possessive case (Sở hữu cách: Nam\'s room) & Prepositions of place (in, on, under, next to, behind, in front of, between).\n- The Present Continuous (Thì hiện tại tiếp diễn): S + am/is/are + V-ing diễn tả hành động đang xảy ra hoặc kế hoạch tương lai gần.',
+          "1. Vocabulary: School things & activities, Types of house, rooms & furniture, Body parts, appearance & personality adjectives.\n2. Grammar:\n- The Present Simple (Thì hiện tại đơn): S + V(s/es) diễn tả thói quen, sự thật hiển nhiên; Trạng từ tần suất (always, usually, often, sometimes, never).\n- Possessive case (Sở hữu cách: Nam's room) & Prepositions of place (in, on, under, next to, behind, in front of, between).\n- The Present Continuous (Thì hiện tại tiếp diễn): S + am/is/are + V-ing diễn tả hành động đang xảy ra hoặc kế hoạch tương lai gần.",
       },
       {
         order: 2,
-        title: 'Units 4 - 6: My Neighbourhood, Natural Wonders & Our Tet Holiday',
+        title:
+          'Units 4 - 6: My Neighbourhood, Natural Wonders & Our Tet Holiday',
         content:
-          '1. Vocabulary: Places in a neighbourhood, Things in nature & travel items, Things and activities at Tet.\n2. Grammar:\n- Comparative adjectives (So sánh hơn của tính từ): Tính từ ngắn (adj-er + than: smaller than), Tính từ dài (more + adj + than: more peaceful than).\n- Countable and uncountable nouns (Danh từ đếm được và không đếm được); some, any, much, many, a few, a little.\n- Modal verbs: must / mustn\'t (bắt buộc/cấm đoán), should / shouldn\'t (lời khuyên ngày Tết).',
+          "1. Vocabulary: Places in a neighbourhood, Things in nature & travel items, Things and activities at Tet.\n2. Grammar:\n- Comparative adjectives (So sánh hơn của tính từ): Tính từ ngắn (adj-er + than: smaller than), Tính từ dài (more + adj + than: more peaceful than).\n- Countable and uncountable nouns (Danh từ đếm được và không đếm được); some, any, much, many, a few, a little.\n- Modal verbs: must / mustn't (bắt buộc/cấm đoán), should / shouldn't (lời khuyên ngày Tết).",
       },
       {
         order: 3,
-        title: 'Units 7 - 9: Television, Sports and Games & Cities of the World',
+        title:
+          'Units 7 - 9: Television, Sports and Games & Cities of the World',
         content:
-          '1. Vocabulary: TV programmes, Sports & games, Continents, countries, cities and landmarks.\n2. Grammar:\n- Wh-questions (What, Where, When, Why, Who, How often) & Conjunctions in compound sentences (and, but, so).\n- The Past Simple (Thì quá khứ đơn): S + V2/ed (was/were) diễn tả hành động đã xảy ra và kết thúc trong quá khứ; Imperatives (Câu mệnh lệnh: V / Don\'t + V).\n- Possessive adjectives (my, your, his, her, our, their) vs. Possessive pronouns (mine, yours, his, hers, ours, theirs).',
+          "1. Vocabulary: TV programmes, Sports & games, Continents, countries, cities and landmarks.\n2. Grammar:\n- Wh-questions (What, Where, When, Why, Who, How often) & Conjunctions in compound sentences (and, but, so).\n- The Past Simple (Thì quá khứ đơn): S + V2/ed (was/were) diễn tả hành động đã xảy ra và kết thúc trong quá khứ; Imperatives (Câu mệnh lệnh: V / Don't + V).\n- Possessive adjectives (my, your, his, her, our, their) vs. Possessive pronouns (mine, yours, his, hers, ours, theirs).",
       },
       {
         order: 4,
-        title: 'Units 10 - 12: Our Houses in the Future, Our Greener World & Robots',
+        title:
+          'Units 10 - 12: Our Houses in the Future, Our Greener World & Robots',
         content:
-          '1. Vocabulary: Future appliances, 3Rs (Reduce, Reuse, Recycle) & environmental protection, Daily activities & robot abilities.\n2. Grammar:\n- Future Simple (will / won\'t + V) cho dự đoán tương lai và might + V cho khả năng có thể xảy ra.\n- Articles (a, an, the) và First Conditional (Câu điều kiện loại 1): If + S + V(hiện tại đơn), S + will/won\'t + V(nguyên thể).\n- Superlative adjectives (So sánh nhất của tính từ ngắn: the + adj-est, 예: the smartest, the strongest).',
+          "1. Vocabulary: Future appliances, 3Rs (Reduce, Reuse, Recycle) & environmental protection, Daily activities & robot abilities.\n2. Grammar:\n- Future Simple (will / won't + V) cho dự đoán tương lai và might + V cho khả năng có thể xảy ra.\n- Articles (a, an, the) và First Conditional (Câu điều kiện loại 1): If + S + V(hiện tại đơn), S + will/won't + V(nguyên thể).\n- Superlative adjectives (So sánh nhất của tính từ ngắn: the + adj-est, ví dụ: the smartest, the strongest).",
       },
     ],
     documents: [
@@ -302,32 +348,44 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Tiếng Anh 6 - Global Success: Grammar & Vocabulary',
-      description: 'Bài kiểm tra kiến thức Tiếng Anh lớp 6 (Global Success - Kết nối tri thức với cuộc sống).',
+      description:
+        'Bài kiểm tra kiến thức Tiếng Anh lớp 6 (Global Success - Kết nối tri thức với cuộc sống).',
       duration: 15,
       questions: [
         {
-          content: 'Choose the correct answer: Duy usually ______ to school by bicycle every morning.',
+          content:
+            'Choose the correct answer: Duy usually ______ to school by bicycle every morning.',
           options: ['goes', 'go', 'is going', 'went'],
           correctOption: 'goes',
-          explanation: 'Dấu hiệu "usually" và "every morning" chỉ thói quen ở hiện tại (Present Simple), chủ ngữ số ít "Duy" nên động từ thêm -es: goes.',
+          explanation:
+            'Dấu hiệu "usually" và "every morning" chỉ thói quen ở hiện tại (Present Simple), chủ ngữ số ít "Duy" nên động từ thêm -es: goes.',
         },
         {
-          content: 'Living in the countryside is ______ than living in a big city.',
-          options: ['more peaceful', 'peacefuler', 'most peaceful', 'as peaceful'],
+          content:
+            'Living in the countryside is ______ than living in a big city.',
+          options: [
+            'more peaceful',
+            'peacefuler',
+            'most peaceful',
+            'as peaceful',
+          ],
           correctOption: 'more peaceful',
-          explanation: '"Peaceful" là tính từ dài (2 âm tiết tận cùng bằng -ful), cấu trúc so sánh hơn với "than" là: more + peaceful + than.',
+          explanation:
+            '"Peaceful" là tính từ dài (2 âm tiết tận cùng bằng -ful), cấu trúc so sánh hơn với "than" là: more + peaceful + than.',
         },
         {
           content: 'If we ______ recycled paper, we will save a lot of trees.',
           options: ['use', 'used', 'will use', 'using'],
           correctOption: 'use',
-          explanation: 'Câu điều kiện loại 1 (First Conditional - Unit 11): Mệnh đề If chia ở thì hiện tại đơn (we use), mệnh đề chính dùng will + V.',
+          explanation:
+            'Câu điều kiện loại 1 (First Conditional - Unit 11): Mệnh đề If chia ở thì hiện tại đơn (we use), mệnh đề chính dùng will + V.',
         },
         {
           content: 'This is my new pen, and that red one over there is ______.',
           options: ['hers', 'her', 'she', 'herself'],
           correctOption: 'hers',
-          explanation: 'Cần một đại từ sở hữu (Possessive pronoun - Unit 9) đứng độc lập thay cho "her pen" -> dùng "hers".',
+          explanation:
+            'Cần một đại từ sở hữu (Possessive pronoun - Unit 9) đứng độc lập thay cho "her pen" -> dùng "hers".',
         },
       ],
     },
@@ -342,7 +400,8 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Chương I, II & III: Mở đầu KHTN, Các thể của chất, Oxygen và Không khí, Vật liệu & Hỗn hợp',
+        title:
+          'Chương I, II & III: Mở đầu KHTN, Các thể của chất, Oxygen và Không khí, Vật liệu & Hỗn hợp',
         content:
           '1. Các phép đo cơ bản: Đo chiều dài (đơn vị chuẩn SI là mét - m), đo khối lượng (kilôgam - kg), đo thời gian (giây - s), đo nhiệt độ (độ C, thang Kelvin K).\n2. Ba thể của chất (rắn, lỏng, khí) và sự chuyển thể: Nóng chảy (rắn -> lỏng), Đông đặc (lỏng -> rắn), Bay hơi (lỏng -> khí), Ngưng tụ (khí -> lỏng), Sôi.\n3. Thành phần không khí: khoảng 78% khí nitrogen, 21% khí oxygen, 1% khí carbon dioxide, hơi nước và khí hiếm. Oxygen duy trì sự sống và sự cháy.\n4. Hỗn hợp đồng nhất (dung dịch) và không đồng nhất (huyền phù, nhũ tương); các phương pháp tách chất: lắng, gạn, lọc, cô cạn, chiết.',
       },
@@ -384,32 +443,45 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Khoa học tự nhiên 6 - Kết nối tri thức',
-      description: 'Đề kiểm tra tổng hợp Chất, Tế bào, Lực và Năng lượng (KHTN 6 Kết nối tri thức).',
+      description:
+        'Đề kiểm tra tổng hợp Chất, Tế bào, Lực và Năng lượng (KHTN 6 Kết nối tri thức).',
       duration: 15,
       questions: [
         {
-          content: 'Trong không khí, khí oxygen chiếm khoảng bao nhiêu phần trăm về thể tích?',
+          content:
+            'Trong không khí, khí oxygen chiếm khoảng bao nhiêu phần trăm về thể tích?',
           options: ['21%', '78%', '1%', '50%'],
           correctOption: '21%',
-          explanation: 'Không khí gồm khoảng 78% nitrogen, 21% oxygen và 1% các khí khác.',
+          explanation:
+            'Không khí gồm khoảng 78% nitrogen, 21% oxygen và 1% các khí khác.',
         },
         {
-          content: 'Bào quan nào có ở tế bào thực vật giúp cây thực hiện quá trình quang hợp?',
+          content:
+            'Bào quan nào có ở tế bào thực vật giúp cây thực hiện quá trình quang hợp?',
           options: ['Lục lạp', 'Không bào', 'Ti thể', 'Màng sinh chất'],
           correctOption: 'Lục lạp',
-          explanation: 'Lục lạp chứa sắc tố diệp lục có khả năng hấp thụ ánh sáng mặt trời để tổng hợp chất hữu cơ trong quang hợp.',
+          explanation:
+            'Lục lạp chứa sắc tố diệp lục có khả năng hấp thụ ánh sáng mặt trời để tổng hợp chất hữu cơ trong quang hợp.',
         },
         {
-          content: 'Một vật có khối lượng m = 4,5 kg thì có trọng lượng P trên mặt đất xấp xỉ bằng bao nhiêu Newton?',
+          content:
+            'Một vật có khối lượng m = 4,5 kg thì có trọng lượng P trên mặt đất xấp xỉ bằng bao nhiêu Newton?',
           options: ['45 N', '4,5 N', '450 N', '0,45 N'],
           correctOption: '45 N',
           explanation: 'Áp dụng công thức P = 10 . m = 10 . 4,5 = 45 (N).',
         },
         {
-          content: 'Để tách dầu ăn ra khỏi hỗn hợp dầu ăn và nước, người ta sử dụng phương pháp nào sau đây?',
-          options: ['Phương pháp chiết', 'Phương pháp lọc', 'Phương pháp cô cạn', 'Phương pháp chưng cất'],
+          content:
+            'Để tách dầu ăn ra khỏi hỗn hợp dầu ăn và nước, người ta sử dụng phương pháp nào sau đây?',
+          options: [
+            'Phương pháp chiết',
+            'Phương pháp lọc',
+            'Phương pháp cô cạn',
+            'Phương pháp chưng cất',
+          ],
           correctOption: 'Phương pháp chiết',
-          explanation: 'Dầu ăn và nước là hai chất lỏng không hòa tan vào nhau và tách thành hai lớp riêng biệt nên dùng phễu chiết để tách.',
+          explanation:
+            'Dầu ăn và nước là hai chất lỏng không hòa tan vào nhau và tách thành hai lớp riêng biệt nên dùng phễu chiết để tách.',
         },
       ],
     },
@@ -430,19 +502,22 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 2,
-        title: 'Phần Lịch sử (Chương 4 - 5): Đông Nam Á và Việt Nam từ trước thế kỉ X',
+        title:
+          'Phần Lịch sử (Chương 4 - 5): Đông Nam Á và Việt Nam từ trước thế kỉ X',
         content:
           '1. Các vương quốc phong kiến Đông Nam Á từ thế kỉ VII đến thế kỉ X.\n2. Nhà nước Văn Lang (vua Hùng, kinh đô Phong Châu) và Nhà nước Âu Lạc (An Dương Vương, kinh đô Cổ Loa).\n3. Thời kì Bắc thuộc và các cuộc khởi nghĩa giành độc lập: Khởi nghĩa Hai Bà Trưng (năm 40), Bà Triệu (248), Lý Bí (542 - lập nước Vạn Xuân), Mai Thúc Loan, Phùng Hưng, Khúc Thừa Dụ và Chiến thắng Bạch Đằng năm 938 của Ngô Quyền kết thúc hơn 1000 năm Bắc thuộc.',
       },
       {
         order: 3,
-        title: 'Phần Địa lí (Chương 1 - 3): Bản đồ, Trái Đất và Cấu tạo của Trái Đất',
+        title:
+          'Phần Địa lí (Chương 1 - 3): Bản đồ, Trái Đất và Cấu tạo của Trái Đất',
         content:
           '1. Hệ thống kinh tuyến (nối hai cực Bắc - Nam, kinh tuyến gốc 0° đi qua đài thiên văn Greenwich) và vĩ tuyến (vòng tròn vuông góc kinh tuyến, vĩ tuyến gốc 0° là Xích đạo); Tỉ lệ bản đồ, kí hiệu bản đồ.\n2. Chuyển động tự quay quanh trục (24 giờ, sinh ra ngày đêm, giờ trên Trái Đất và lực lệch Coriolis) và chuyển động quay quanh Mặt Trời (365 ngày 6 giờ, sinh ra các mùa).\n3. Cấu tạo Trái Đất gồm 3 lớp: Vỏ Trái Đất, Manti và Nhân; Nội lực và ngoại lực, núi lửa, động đất, các dạng địa hình chính (núi, đồi, đồng bằng, cao nguyên).',
       },
       {
         order: 4,
-        title: 'Phần Địa lí (Chương 4 - 7): Khí hậu, Nước, Đất, Sinh vật và Con người với thiên nhiên',
+        title:
+          'Phần Địa lí (Chương 4 - 7): Khí hậu, Nước, Đất, Sinh vật và Con người với thiên nhiên',
         content:
           '1. Lớp vỏ khí (Tầng đối lưu, tầng bình lưu, các tầng cao); Nhiệt độ, khí áp và gió; 5 đới khí hậu trên Trái Đất.\n2. Thủy quyển: Vòng tuần hoàn nước, sông và hồ, biển và đại dương (độ muối trung bình 35‰, sóng, thủy triều, dòng biển).\n3. Lớp đất (thổ nhưỡng) và các nhân tố hình thành đất; Sinh quyển và bảo vệ tự nhiên, phòng chống thiên tai, ứng phó biến đổi khí hậu.',
       },
@@ -467,32 +542,55 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Lịch sử và Địa lí 6 - Kết nối tri thức',
-      description: 'Đề kiểm tra kiến thức Lịch sử (Văn Lang - Âu Lạc - Bắc thuộc) và Địa lí đại cương lớp 6.',
+      description:
+        'Đề kiểm tra kiến thức Lịch sử (Văn Lang - Âu Lạc - Bắc thuộc) và Địa lí đại cương lớp 6.',
       duration: 15,
       questions: [
         {
           content: 'Nhà nước Âu Lạc dưới thời An Dương Vương đóng đô ở đâu?',
-          options: ['Phong Khê (Cổ Loa, Đông Anh, Hà Nội)', 'Phong Châu (Phú Thọ)', 'Hoa Lư (Ninh Bình)', 'Mê Linh (Hà Nội)'],
+          options: [
+            'Phong Khê (Cổ Loa, Đông Anh, Hà Nội)',
+            'Phong Châu (Phú Thọ)',
+            'Hoa Lư (Ninh Bình)',
+            'Mê Linh (Hà Nội)',
+          ],
           correctOption: 'Phong Khê (Cổ Loa, Đông Anh, Hà Nội)',
-          explanation: 'Nhà nước Văn Lang đóng đô ở Phong Châu, còn nhà nước Âu Lạc của An Dương Vương đóng đô ở Phong Khê (Cổ Loa, Đông Anh, Hà Nội).',
+          explanation:
+            'Nhà nước Văn Lang đóng đô ở Phong Châu, còn nhà nước Âu Lạc của An Dương Vương đóng đô ở Phong Khê (Cổ Loa, Đông Anh, Hà Nội).',
         },
         {
-          content: 'Chiến thắng nào vào năm 938 đã chấm dứt hoàn toàn hơn một nghìn năm Bắc thuộc của dân tộc ta?',
-          options: ['Chiến thắng Bạch Đằng của Ngô Quyền', 'Khởi nghĩa Hai Bà Trưng', 'Khởi nghĩa Lý Bí', 'Khởi nghĩa Khúc Thừa Dụ'],
+          content:
+            'Chiến thắng nào vào năm 938 đã chấm dứt hoàn toàn hơn một nghìn năm Bắc thuộc của dân tộc ta?',
+          options: [
+            'Chiến thắng Bạch Đằng của Ngô Quyền',
+            'Khởi nghĩa Hai Bà Trưng',
+            'Khởi nghĩa Lý Bí',
+            'Khởi nghĩa Khúc Thừa Dụ',
+          ],
           correctOption: 'Chiến thắng Bạch Đằng của Ngô Quyền',
-          explanation: 'Năm 938, chiến thắng Bạch Đằng của Ngô Quyền trước quân Nam Hán đã kết thúc hơn 1000 năm Bắc thuộc.',
+          explanation:
+            'Năm 938, chiến thắng Bạch Đằng của Ngô Quyền trước quân Nam Hán đã kết thúc hơn 1000 năm Bắc thuộc.',
         },
         {
-          content: 'Đường vĩ tuyến gốc (0°) chia Trái Đất thành hai bán cầu Bắc và Nam có tên gọi là gì?',
-          options: ['Đường Xích đạo', 'Chí tuyến Bắc', 'Chí tuyến Nam', 'Kinh tuyến Greenwich'],
+          content:
+            'Đường vĩ tuyến gốc (0°) chia Trái Đất thành hai bán cầu Bắc và Nam có tên gọi là gì?',
+          options: [
+            'Đường Xích đạo',
+            'Chí tuyến Bắc',
+            'Chí tuyến Nam',
+            'Kinh tuyến Greenwich',
+          ],
           correctOption: 'Đường Xích đạo',
-          explanation: 'Đường Xích đạo là vĩ tuyến gốc 0° và là vĩ tuyến dài nhất trên quả Địa Cầu.',
+          explanation:
+            'Đường Xích đạo là vĩ tuyến gốc 0° và là vĩ tuyến dài nhất trên quả Địa Cầu.',
         },
         {
-          content: 'Các hiện tượng thời tiết như mây, mưa, sấm, chớp diễn ra ở tầng nào của khí quyển?',
+          content:
+            'Các hiện tượng thời tiết như mây, mưa, sấm, chớp diễn ra ở tầng nào của khí quyển?',
           options: ['Tầng đối lưu', 'Tầng bình lưu', 'Tầng giữa', 'Tầng nhiệt'],
           correctOption: 'Tầng đối lưu',
-          explanation: 'Tầng đối lưu nằm sát mặt đất, tập trung khoảng 80% không khí và gần như toàn bộ hơi nước nên là nơi sinh ra mây, mưa, sấm, chớp.',
+          explanation:
+            'Tầng đối lưu nằm sát mặt đất, tập trung khoảng 80% không khí và gần như toàn bộ hơi nước nên là nơi sinh ra mây, mưa, sấm, chớp.',
         },
       ],
     },
@@ -507,19 +605,22 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Chủ đề Đạo đức (Bài 1 - Bài 4): Truyền thống gia đình, Yêu thương, Siêng năng & Tôn trọng sự thật',
+        title:
+          'Chủ đề Đạo đức (Bài 1 - Bài 4): Truyền thống gia đình, Yêu thương, Siêng năng & Tôn trọng sự thật',
         content:
           '1. Tự hào về truyền thống gia đình, dòng họ: Những giá trị tốt đẹp được lưu truyền từ thế hệ này sang thế hệ khác (hiếu học, yêu nước, nhân ái, nghề truyền thống).\n2. Yêu thương con người: Quan tâm, giúp đỡ, làm những điều tốt đẹp cho người khác, nhất là những người gặp khó khăn.\n3. Siêng năng, kiên trì: Cần cù, tự giác, miệt mài, quyết tâm làm đến cùng dù gặp khó khăn.\n4. Tôn trọng sự thật: Suy nghĩ, nói và làm theo đúng sự thật, bảo vệ sự thật.',
       },
       {
         order: 2,
-        title: 'Chủ đề Kỹ năng sống (Bài 5 - Bài 8): Tự lập, Tự nhận thức, Ứng phó tình huống nguy hiểm & Tiết kiệm',
+        title:
+          'Chủ đề Kỹ năng sống (Bài 5 - Bài 8): Tự lập, Tự nhận thức, Ứng phó tình huống nguy hiểm & Tiết kiệm',
         content:
           '1. Tự lập: Tự làm lấy công việc của mình, tự lo liệu, tạo dựng cuộc sống không ỷ lại, dựa dẫm vào người khác.\n2. Tự nhận thức bản thân: Biết nhìn nhận, đánh giá đúng về khả năng, điểm mạnh, điểm yếu, sở thích của chính mình.\n3. Ứng phó với tình huống nguy hiểm: Nhận diện nguy cơ (bắt cóc, xâm hại, đuối nước, hỏa hoạn, dông sét) và bình tĩnh tìm cách thoát hiểm, gọi cứu trợ (113, 114, 115, 111).\n4. Tiết kiệm: Sử dụng hợp lí thời gian, tiền bạc, điện nước, tài sản của bản thân và xã hội.',
       },
       {
         order: 3,
-        title: 'Chủ đề Pháp luật (Bài 9 - Bài 10): Công dân nước CHXHCN Việt Nam & Quyền, nghĩa vụ cơ bản',
+        title:
+          'Chủ đề Pháp luật (Bài 9 - Bài 10): Công dân nước CHXHCN Việt Nam & Quyền, nghĩa vụ cơ bản',
         content:
           '1. Công dân nước Cộng hòa xã hội chủ nghĩa Việt Nam là người có quốc tịch Việt Nam.\n2. Căn cứ xác định quốc tịch Việt Nam: theo huyết thống (cha mẹ là công dân Việt Nam), theo nơi sinh hoặc do được nhập quốc tịch Việt Nam.\n3. Quyền và nghĩa vụ cơ bản của công dân theo Hiến pháp năm 2013: Quyền bất khả xâm phạm về thân thể, chỗ ở, thư tín; quyền học tập; nghĩa vụ trung thành với Tổ quốc, tuân theo Hiến pháp và pháp luật, bảo vệ môi trường, nộp thuế.',
       },
@@ -544,26 +645,44 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Giáo dục công dân 6 - Kết nối tri thức',
-      description: 'Đề kiểm tra kiến thức Đạo đức, Kỹ năng sống và Pháp luật GDCD lớp 6.',
+      description:
+        'Đề kiểm tra kiến thức Đạo đức, Kỹ năng sống và Pháp luật GDCD lớp 6.',
       duration: 15,
       questions: [
         {
-          content: 'Căn cứ pháp lí quan trọng nhất để xác định một người là công dân nước Cộng hòa xã hội chủ nghĩa Việt Nam là gì?',
-          options: ['Người đó có quốc tịch Việt Nam', 'Người đó đang sinh sống tại Việt Nam', 'Người đó biết nói tiếng Việt', 'Người đó đi du lịch tại Việt Nam'],
+          content:
+            'Căn cứ pháp lí quan trọng nhất để xác định một người là công dân nước Cộng hòa xã hội chủ nghĩa Việt Nam là gì?',
+          options: [
+            'Người đó có quốc tịch Việt Nam',
+            'Người đó đang sinh sống tại Việt Nam',
+            'Người đó biết nói tiếng Việt',
+            'Người đó đi du lịch tại Việt Nam',
+          ],
           correctOption: 'Người đó có quốc tịch Việt Nam',
-          explanation: 'Theo Luật Quốc tịch Việt Nam (Bài 9 GDCD 6), người có quốc tịch Việt Nam là công dân nước CHXHCN Việt Nam.',
+          explanation:
+            'Theo Luật Quốc tịch Việt Nam (Bài 9 GDCD 6), người có quốc tịch Việt Nam là công dân nước CHXHCN Việt Nam.',
         },
         {
-          content: 'Khi phát hiện đám cháy hoặc cần cứu nạn khẩn cấp, em cần gọi đến số điện thoại nào?',
+          content:
+            'Khi phát hiện đám cháy hoặc cần cứu nạn khẩn cấp, em cần gọi đến số điện thoại nào?',
           options: ['114', '115', '113', '1080'],
           correctOption: '114',
-          explanation: 'Số 114 là số điện thoại gọi lực lượng Cảnh sát phòng cháy, chữa cháy và cứu nạn, cứu hộ.',
+          explanation:
+            'Số 114 là số điện thoại gọi lực lượng Cảnh sát phòng cháy, chữa cháy và cứu nạn, cứu hộ.',
         },
         {
-          content: 'Biểu hiện nào sau đây thể hiện phẩm chất "Tự lập" của học sinh lớp 6?',
-          options: ['Tự giác chuẩn bị sách vở, đồ dùng học tập và làm bài tập về nhà', 'Nhờ bố mẹ làm hộ bài tập khó để đạt điểm cao', 'Chỉ dọn góc học tập khi được bố mẹ thưởng tiền', 'Đợi mẹ nhắc nhở nhiều lần mới chịu dậy đi học'],
-          correctOption: 'Tự giác chuẩn bị sách vở, đồ dùng học tập và làm bài tập về nhà',
-          explanation: 'Tự lập là tự làm lấy công việc của mình, không ỷ lại, dựa dẫm vào người khác.',
+          content:
+            'Biểu hiện nào sau đây thể hiện phẩm chất "Tự lập" của học sinh lớp 6?',
+          options: [
+            'Tự giác chuẩn bị sách vở, đồ dùng học tập và làm bài tập về nhà',
+            'Nhờ bố mẹ làm hộ bài tập khó để đạt điểm cao',
+            'Chỉ dọn góc học tập khi được bố mẹ thưởng tiền',
+            'Đợi mẹ nhắc nhở nhiều lần mới chịu dậy đi học',
+          ],
+          correctOption:
+            'Tự giác chuẩn bị sách vở, đồ dùng học tập và làm bài tập về nhà',
+          explanation:
+            'Tự lập là tự làm lấy công việc của mình, không ỷ lại, dựa dẫm vào người khác.',
         },
       ],
     },
@@ -578,13 +697,15 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Chủ đề 1 & 2: Máy tính và cộng đồng – Mạng máy tính và Internet',
+        title:
+          'Chủ đề 1 & 2: Máy tính và cộng đồng – Mạng máy tính và Internet',
         content:
           '1. Thông tin (những gì đem lại hiểu biết cho con người), Dữ liệu (văn bản, hình ảnh, âm thanh được lưu trữ trong vật mang tin).\n2. Quá trình xử lí thông tin trong máy tính: Thu nhận -> Lưu trữ -> Xử lí -> Truyền thông tin. Đơn vị đo dung lượng dữ liệu: Byte (B), KB, MB, GB, TB (1 KB = 1024 B hoặc xấp xỉ 1000 B trong hệ thập phân).\n3. Mạng máy tính (các thiết bị đầu cuối, thiết bị kết nối Switch/Router, môi trường truyền dẫn), Internet, World Wide Web (WWW), Trình duyệt web, Máy tìm kiếm, Thư điện tử (Email) và An toàn thông tin.',
       },
       {
         order: 2,
-        title: 'Chủ đề 4 & 5: Ứng dụng tin học (Sơ đồ tư duy, Soạn thảo văn bản) & Thuật toán',
+        title:
+          'Chủ đề 4 & 5: Ứng dụng tin học (Sơ đồ tư duy, Soạn thảo văn bản) & Thuật toán',
         content:
           '1. Sơ đồ tư duy (Mindmap): Tổ chức thông tin trực quan từ chủ đề chính ở trung tâm tỏa ra các nhánh con.\n2. Định dạng văn bản, trình bày thông tin dạng bảng, công cụ Tìm kiếm (Find) và Thay thế (Replace).\n3. Khái niệm Thuật toán: Dãy các bước chỉ dẫn rõ ràng có thứ tự để giải quyết một bài toán từ Đầu vào (Input) cho ra Đầu ra (Output). Mô tả thuật toán bằng sơ đồ khối với 3 cấu trúc điều khiển: Tuần tự, Rẽ nhánh (Nếu... thì...) và Lặp.',
       },
@@ -609,26 +730,42 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Tin học 6 - Kết nối tri thức',
-      description: 'Đề kiểm tra kiến thức Thông tin, Mạng Internet, Soạn thảo văn bản và Thuật toán lớp 6.',
+      description:
+        'Đề kiểm tra kiến thức Thông tin, Mạng Internet, Soạn thảo văn bản và Thuật toán lớp 6.',
       duration: 15,
       questions: [
         {
           content: 'Trong máy tính, một Byte (B) bằng bao nhiêu bit?',
           options: ['8 bit', '10 bit', '2 bit', '16 bit'],
           correctOption: '8 bit',
-          explanation: 'Theo SGK Tin học 6 Kết nối tri thức (Bài 3), 1 Byte = 8 bit.',
+          explanation:
+            'Theo SGK Tin học 6 Kết nối tri thức (Bài 3), 1 Byte = 8 bit.',
         },
         {
-          content: 'Trong sơ đồ khối mô tả thuật toán, hình thoi được dùng để biểu diễn thao tác nào?',
-          options: ['Kiểm tra điều kiện (Rẽ nhánh)', 'Bắt đầu hoặc kết thúc thuật toán', 'Nhập hoặc xuất dữ liệu', 'Thực hiện phép tính toán'],
+          content:
+            'Trong sơ đồ khối mô tả thuật toán, hình thoi được dùng để biểu diễn thao tác nào?',
+          options: [
+            'Kiểm tra điều kiện (Rẽ nhánh)',
+            'Bắt đầu hoặc kết thúc thuật toán',
+            'Nhập hoặc xuất dữ liệu',
+            'Thực hiện phép tính toán',
+          ],
           correctOption: 'Kiểm tra điều kiện (Rẽ nhánh)',
-          explanation: 'Hình thoi biểu diễn phép kiểm tra điều kiện Đúng/Sai trong cấu trúc rẽ nhánh hoặc lặp.',
+          explanation:
+            'Hình thoi biểu diễn phép kiểm tra điều kiện Đúng/Sai trong cấu trúc rẽ nhánh hoặc lặp.',
         },
         {
-          content: 'Công cụ nào trong phần mềm soạn thảo văn bản giúp tìm nhanh một từ và đổi thành từ khác?',
-          options: ['Find and Replace (Tìm kiếm và Thay thế)', 'Page Setup (Thiết lập trang)', 'Insert Table (Chèn bảng)', 'Font Size (Cỡ chữ)'],
+          content:
+            'Công cụ nào trong phần mềm soạn thảo văn bản giúp tìm nhanh một từ và đổi thành từ khác?',
+          options: [
+            'Find and Replace (Tìm kiếm và Thay thế)',
+            'Page Setup (Thiết lập trang)',
+            'Insert Table (Chèn bảng)',
+            'Font Size (Cỡ chữ)',
+          ],
           correctOption: 'Find and Replace (Tìm kiếm và Thay thế)',
-          explanation: 'Chức năng Find and Replace (Bài 13) giúp tìm kiếm và thay thế tự động các từ hoặc cụm từ trong văn bản.',
+          explanation:
+            'Chức năng Find and Replace (Bài 13) giúp tìm kiếm và thay thế tự động các từ hoặc cụm từ trong văn bản.',
         },
       ],
     },
@@ -649,7 +786,8 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 2,
-        title: 'Chương III & IV: Trang phục và thời trang – Đồ dùng điện trong gia đình',
+        title:
+          'Chương III & IV: Trang phục và thời trang – Đồ dùng điện trong gia đình',
         content:
           '1. Các loại vải thông dụng: Vải sợi thiên nhiên (bông, tơ tằm - thoáng mát nhưng dễ nhàu), Vải sợi hóa học (nhân tạo, tổng hợp - bền, ít nhàu), Vải sợi pha.\n2. Sử dụng và bảo quản trang phục (đọc kí hiệu trên nhãn quần áo).\n3. Thông số kĩ thuật định mức của đồ dùng điện: Điện áp định mức (V - ở Việt Nam thường là 220V) và Công suất định mức (W). Nguyên lí làm việc và cách sử dụng an toàn, tiết kiệm Đèn điện, Nồi cơm điện, Bếp hồng ngoại.',
       },
@@ -674,26 +812,48 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Công nghệ 6 - Kết nối tri thức',
-      description: 'Đề kiểm tra kiến thức Nhà ở, Dinh dưỡng thực phẩm, Trang phục và Đồ dùng điện lớp 6.',
+      description:
+        'Đề kiểm tra kiến thức Nhà ở, Dinh dưỡng thực phẩm, Trang phục và Đồ dùng điện lớp 6.',
       duration: 15,
       questions: [
         {
-          content: 'Quy trình xây dựng nhà ở gồm 3 bước chính theo thứ tự nào sau đây?',
-          options: ['Chuẩn bị -> Thi công -> Hoàn thiện', 'Thi công -> Chuẩn bị -> Hoàn thiện', 'Hoàn thiện -> Thi công -> Chuẩn bị', 'Chuẩn bị -> Hoàn thiện -> Thi công'],
+          content:
+            'Quy trình xây dựng nhà ở gồm 3 bước chính theo thứ tự nào sau đây?',
+          options: [
+            'Chuẩn bị -> Thi công -> Hoàn thiện',
+            'Thi công -> Chuẩn bị -> Hoàn thiện',
+            'Hoàn thiện -> Thi công -> Chuẩn bị',
+            'Chuẩn bị -> Hoàn thiện -> Thi công',
+          ],
           correctOption: 'Chuẩn bị -> Thi công -> Hoàn thiện',
-          explanation: 'Theo Bài 2 SGK Công nghệ 6 Kết nối tri thức, quy trình xây dựng nhà ở gồm 3 bước: Chuẩn bị, Thi công và Hoàn thiện.',
+          explanation:
+            'Theo Bài 2 SGK Công nghệ 6 Kết nối tri thức, quy trình xây dựng nhà ở gồm 3 bước: Chuẩn bị, Thi công và Hoàn thiện.',
         },
         {
-          content: 'Loại vải nào sau đây có độ hút ẩm cao, mặc thoáng mát nhưng dễ bị nhàu?',
-          options: ['Vải sợi thiên nhiên (vải bông, tơ tằm)', 'Vải sợi tổng hợp (nilon, polyester)', 'Vải sợi pha', 'Vải chống thấm'],
+          content:
+            'Loại vải nào sau đây có độ hút ẩm cao, mặc thoáng mát nhưng dễ bị nhàu?',
+          options: [
+            'Vải sợi thiên nhiên (vải bông, tơ tằm)',
+            'Vải sợi tổng hợp (nilon, polyester)',
+            'Vải sợi pha',
+            'Vải chống thấm',
+          ],
           correctOption: 'Vải sợi thiên nhiên (vải bông, tơ tằm)',
-          explanation: 'Vải sợi thiên nhiên có nguồn gốc từ bông, lanh, tơ tằm có ưu điểm hút ẩm cao, thoáng mát nhưng dễ nhàu khi giặt.',
+          explanation:
+            'Vải sợi thiên nhiên có nguồn gốc từ bông, lanh, tơ tằm có ưu điểm hút ẩm cao, thoáng mát nhưng dễ nhàu khi giặt.',
         },
         {
-          content: 'Trên nhãn một chiếc nồi cơm điện có ghi "220V - 700W". Con số 700W cho biết thông số kĩ thuật nào?',
-          options: ['Công suất định mức của nồi cơm điện', 'Điện áp định mức của nồi cơm điện', 'Dung tích của nồi cơm điện', 'Nhiệt độ nấu tối đa'],
+          content:
+            'Trên nhãn một chiếc nồi cơm điện có ghi "220V - 700W". Con số 700W cho biết thông số kĩ thuật nào?',
+          options: [
+            'Công suất định mức của nồi cơm điện',
+            'Điện áp định mức của nồi cơm điện',
+            'Dung tích của nồi cơm điện',
+            'Nhiệt độ nấu tối đa',
+          ],
           correctOption: 'Công suất định mức của nồi cơm điện',
-          explanation: 'Đơn vị W (Oát) chỉ công suất định mức, còn 220V (Vôn) chỉ điện áp định mức.',
+          explanation:
+            'Đơn vị W (Oát) chỉ công suất định mức, còn 220V (Vôn) chỉ điện áp định mức.',
         },
       ],
     },
@@ -718,7 +878,8 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 2,
-        title: 'Chương III & IV: Góc, Đường thẳng song song và Hai tam giác bằng nhau',
+        title:
+          'Chương III & IV: Góc, Đường thẳng song song và Hai tam giác bằng nhau',
         content:
           '1. Hai góc kề bù có tổng số đo bằng 180°. Hai góc đối đỉnh thì bằng nhau. Tia phân giác của một góc.\n2. Dấu hiệu nhận biết và tính chất của hai đường thẳng song song: Hai góc so le trong bằng nhau; hai góc đồng vị bằng nhau; hai góc trong cùng phía bù nhau. Tiên đề Euclid về đường thẳng song song.\n3. Tổng ba góc trong một tam giác bằng 180°. Ba trường hợp bằng nhau của hai tam giác thường: cạnh - cạnh - cạnh (c.c.c), cạnh - góc - cạnh (c.g.c), góc - cạnh - góc (g.c.g) và các trường hợp bằng nhau của hai tam giác vuông.',
       },
@@ -730,7 +891,8 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 4,
-        title: 'Chương VII, VIII & IX: Quan hệ trong tam giác, Biến cố & Xác suất, Hình khối thực tiễn',
+        title:
+          'Chương VII, VIII & IX: Quan hệ trong tam giác, Biến cố & Xác suất, Hình khối thực tiễn',
         content:
           '1. Quan hệ giữa góc và cạnh đối diện trong một tam giác; Bất đẳng thức tam giác: |a - b| < c < a + b.\n2. Sự đồng quy của ba đường trung tuyến (Trọng tâm G, cách đỉnh một khoảng bằng 2/3 độ dài đường trung tuyến), ba đường phân giác (tâm đường tròn nội tiếp), ba đường trung trực (tâm đường tròn ngoại tiếp) và ba đường cao (Trực tâm H).\n3. Hình hộp chữ nhật, hình lập phương, hình lăng trụ đứng tam giác và tứ giác (Sxq = Cđáy . h, V = Sđáy . h).',
       },
@@ -754,21 +916,30 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
     ],
     quiz: {
-      title: 'Kiểm tra Toán 7 - Kết nối tri thức: Số thực, Tỉ lệ thức & Tam giác',
-      description: 'Đề kiểm tra kiến thức trọng tâm Toán lớp 7 theo bộ sách Kết nối tri thức với cuộc sống.',
+      title:
+        'Kiểm tra Toán 7 - Kết nối tri thức: Số thực, Tỉ lệ thức & Tam giác',
+      description:
+        'Đề kiểm tra kiến thức trọng tâm Toán lớp 7 theo bộ sách Kết nối tri thức với cuộc sống.',
       duration: 15,
       questions: [
         {
           content: 'Căn bậc hai số học của 49 là số nào sau đây?',
           options: ['7', '-7', '±7', '2401'],
           correctOption: '7',
-          explanation: 'Căn bậc hai số học của số a không âm là số x không âm sao cho x^2 = a. Vì 7 >= 0 và 7^2 = 49 nên √49 = 7.',
+          explanation:
+            'Căn bậc hai số học của số a không âm là số x không âm sao cho x^2 = a. Vì 7 >= 0 và 7^2 = 49 nên √49 = 7.',
         },
         {
           content: 'Tìm hai số x, y biết x/3 = y/5 và x + y = 24.',
-          options: ['x = 9, y = 15', 'x = 15, y = 9', 'x = 6, y = 18', 'x = 3, y = 5'],
+          options: [
+            'x = 9, y = 15',
+            'x = 15, y = 9',
+            'x = 6, y = 18',
+            'x = 3, y = 5',
+          ],
           correctOption: 'x = 9, y = 15',
-          explanation: 'Áp dụng tính chất dãy tỉ số bằng nhau: x/3 = y/5 = (x+y)/(3+5) = 24/8 = 3. Suy ra x = 3.3 = 9 và y = 5.3 = 15.',
+          explanation:
+            'Áp dụng tính chất dãy tỉ số bằng nhau: x/3 = y/5 = (x+y)/(3+5) = 24/8 = 3. Suy ra x = 3.3 = 9 và y = 5.3 = 15.',
         },
         {
           content: 'Cho đa thức P(x) = 2x - 6. Nghiệm của đa thức P(x) là:',
@@ -777,10 +948,12 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
           explanation: 'Cho P(x) = 0 => 2x - 6 = 0 => 2x = 6 => x = 3.',
         },
         {
-          content: 'Cho tam giác ABC có AM là đường trung tuyến bằng 9 cm và G là trọng tâm của tam giác. Độ dài đoạn thẳng AG bằng:',
+          content:
+            'Cho tam giác ABC có AM là đường trung tuyến bằng 9 cm và G là trọng tâm của tam giác. Độ dài đoạn thẳng AG bằng:',
           options: ['6 cm', '3 cm', '4,5 cm', '9 cm'],
           correctOption: '6 cm',
-          explanation: 'Trọng tâm G cách đỉnh A một khoảng bằng 2/3 độ dài đường trung tuyến AM: AG = (2/3) . 9 = 6 (cm).',
+          explanation:
+            'Trọng tâm G cách đỉnh A một khoảng bằng 2/3 độ dài đường trung tuyến AM: AG = (2/3) . 9 = 6 (cm).',
         },
       ],
     },
@@ -795,7 +968,8 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Bài 1, 2 & 3: Bầu trời tuổi thơ – Khúc ca quê hương – Cội nguồn yêu thương',
+        title:
+          'Bài 1, 2 & 3: Bầu trời tuổi thơ – Khúc ca quê hương – Cội nguồn yêu thương',
         content:
           '1. Truyện ngắn và tiểu thuyết (Bầy chim chìa vôi - Nguyễn Quang Thiều; Đi lấy mật - trích Đất rừng phương Nam của Đoàn Giỏi).\n2. Thơ bốn chữ và năm chữ: Cách ngắt nhịp, gieo vần, hình ảnh thơ giàu nhạc điệu (Đồng dao mùa xuân - Nguyễn Khoa Điềm; Gặp lá cơm nếp - Thanh Thảo).\n3. Thực hành tiếng Việt: Mở rộng thành phần chính và trạng ngữ của câu bằng cụm từ; Số từ, phó từ; Biện pháp tu từ nói giảm nói tránh, điệp ngữ.',
       },
@@ -807,7 +981,8 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 3,
-        title: 'Bài 6, 7, 8 & 9: Bài học cuộc sống – Thế giới viễn tưởng – Trải nghiệm để trưởng thành – Hòa điệu với tự nhiên',
+        title:
+          'Bài 6, 7, 8 & 9: Bài học cuộc sống – Thế giới viễn tưởng – Trải nghiệm để trưởng thành – Hòa điệu với tự nhiên',
         content:
           '1. Truyện ngụ ngôn (Đẽo cày giữa đường; Ếch ngồi đáy giếng; Con hổ có nghĩa) và Tục ngữ Việt Nam (những câu nói dân gian ngắn gọn, có nhịp điệu, đúc kết kinh nghiệm về thiên nhiên, lao động và con người).\n2. Truyện khoa học viễn tưởng (Cuộc chạm trán trên đại dương - trích Hai vạn dặm dưới đáy biển của Jules Verne).\n3. Văn bản nghị luận (Bản đồ dẫn đường; Hãy cầm lấy và đọc) và Văn bản thông tin (Thủy tiên tháng Một).',
       },
@@ -831,27 +1006,46 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
     ],
     quiz: {
-      title: 'Kiểm tra Ngữ văn 7 - Kết nối tri thức: Thơ 4-5 chữ, Tùy bút & Ngụ ngôn',
-      description: 'Đề kiểm tra kiến thức Ngữ văn lớp 7 theo bộ sách Kết nối tri thức với cuộc sống.',
+      title:
+        'Kiểm tra Ngữ văn 7 - Kết nối tri thức: Thơ 4-5 chữ, Tùy bút & Ngụ ngôn',
+      description:
+        'Đề kiểm tra kiến thức Ngữ văn lớp 7 theo bộ sách Kết nối tri thức với cuộc sống.',
       duration: 15,
       questions: [
         {
-          content: 'Đoạn trích "Đi lấy mật" trong SGK Ngữ văn 7 (Kết nối tri thức) được trích từ tiểu thuyết nào của nhà văn Đoàn Giỏi?',
-          options: ['Đất rừng phương Nam', 'Cá bống mú', 'Rừng đêm xào xạc', 'Người thủy thủ già trên hòn đảo lưu đày'],
+          content:
+            'Đoạn trích "Đi lấy mật" trong SGK Ngữ văn 7 (Kết nối tri thức) được trích từ tiểu thuyết nào của nhà văn Đoàn Giỏi?',
+          options: [
+            'Đất rừng phương Nam',
+            'Cá bống mú',
+            'Rừng đêm xào xạc',
+            'Người thủy thủ già trên hòn đảo lưu đày',
+          ],
           correctOption: 'Đất rừng phương Nam',
-          explanation: '"Đi lấy mật" trích từ tiểu thuyết nổi tiếng "Đất rừng phương Nam" của nhà văn Đoàn Giỏi.',
+          explanation:
+            '"Đi lấy mật" trích từ tiểu thuyết nổi tiếng "Đất rừng phương Nam" của nhà văn Đoàn Giỏi.',
         },
         {
-          content: 'Truyện ngụ ngôn "Đẽo cày giữa đường" khuyên con người bài học gì trong cuộc sống?',
-          options: ['Phải có chính kiến riêng, suy xét kĩ càng khi lắng nghe ý kiến của người khác', 'Nên làm theo tất cả lời khuyên của mọi người đi qua đường', 'Không bao giờ được hỏi ý kiến người khác', 'Nghề mộc là nghề khó nhất'],
-          correctOption: 'Phải có chính kiến riêng, suy xét kĩ càng khi lắng nghe ý kiến của người khác',
-          explanation: 'Truyện phê phán người thiếu chủ kiến, ai nói gì cũng nghe theo dẫn đến thất bại, tốn công vô ích.',
+          content:
+            'Truyện ngụ ngôn "Đẽo cày giữa đường" khuyên con người bài học gì trong cuộc sống?',
+          options: [
+            'Phải có chính kiến riêng, suy xét kĩ càng khi lắng nghe ý kiến của người khác',
+            'Nên làm theo tất cả lời khuyên của mọi người đi qua đường',
+            'Không bao giờ được hỏi ý kiến người khác',
+            'Nghề mộc là nghề khó nhất',
+          ],
+          correctOption:
+            'Phải có chính kiến riêng, suy xét kĩ càng khi lắng nghe ý kiến của người khác',
+          explanation:
+            'Truyện phê phán người thiếu chủ kiến, ai nói gì cũng nghe theo dẫn đến thất bại, tốn công vô ích.',
         },
         {
-          content: 'Biện pháp tu từ nào dùng cách diễn đạt tế nhị, uyển chuyển để tránh gây cảm giác quá đau buồn, nặng nề hoặc thô tục?',
+          content:
+            'Biện pháp tu từ nào dùng cách diễn đạt tế nhị, uyển chuyển để tránh gây cảm giác quá đau buồn, nặng nề hoặc thô tục?',
           options: ['Nói giảm nói tránh', 'Nói quá', 'Nhân hóa', 'Liệt kê'],
           correctOption: 'Nói giảm nói tránh',
-          explanation: 'Nói giảm nói tránh là biện pháp tu từ dùng cách diễn đạt tế nhị, uyển chuyển để giảm nhẹ mức độ đau buồn hoặc tránh sự thô tục.',
+          explanation:
+            'Nói giảm nói tránh là biện pháp tu từ dùng cách diễn đạt tế nhị, uyển chuyển để giảm nhẹ mức độ đau buồn hoặc tránh sự thô tục.',
         },
       ],
     },
@@ -872,13 +1066,15 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
       {
         order: 2,
-        title: 'Units 4 - 6: Music and Arts, Food and Drink & A Visit to a School',
+        title:
+          'Units 4 - 6: Music and Arts, Food and Drink & A Visit to a School',
         content:
           '1. Comparisons: like, different from, (not) as + adj + as (so sánh ngang bằng).\n2. Quantifiers: some, any, a lot of / lots of; How much (danh từ không đếm được) & How many (danh từ đếm được số nhiều).\n3. Prepositions of time (at + giờ, on + ngày/thứ, in + tháng/năm/mùa/buổi) and Prepositions of place (at, in, on).',
       },
       {
         order: 3,
-        title: 'Units 7 - 12: Traffic, Films, Festivals, Energy Sources & Future Travelling',
+        title:
+          'Units 7 - 12: Traffic, Films, Festivals, Energy Sources & Future Travelling',
         content:
           '1. "It" indicating distance: It is about + khoảng cách + from A to B; should / shouldn\'t.\n2. Connectors: although / though (mặc dù + S + V) và however (tuy nhiên).\n3. Yes/No questions; Present Continuous cho hành động đang diễn ra tạo nguồn năng lượng xanh; Future Simple (will + V) & Possessive pronouns.',
       },
@@ -898,26 +1094,31 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Tiếng Anh 7 - Global Success',
-      description: 'Đề kiểm tra ngữ pháp và từ vựng Tiếng Anh 7 (Global Success - Kết nối tri thức).',
+      description:
+        'Đề kiểm tra ngữ pháp và từ vựng Tiếng Anh 7 (Global Success - Kết nối tri thức).',
       duration: 15,
       questions: [
         {
           content: 'My sister really enjoys ______ models in her free time.',
           options: ['making', 'make', 'to make', 'made'],
           correctOption: 'making',
-          explanation: 'Sau động từ "enjoy" (Verbs of liking - Unit 1), động từ theo sau luôn ở dạng V-ing (making).',
+          explanation:
+            'Sau động từ "enjoy" (Verbs of liking - Unit 1), động từ theo sau luôn ở dạng V-ing (making).',
         },
         {
           content: 'Classical music is not ______ exciting as rock music.',
           options: ['as', 'more', 'than', 'from'],
           correctOption: 'as',
-          explanation: 'Cấu trúc so sánh không ngang bằng (Unit 4): not as + adj + as.',
+          explanation:
+            'Cấu trúc so sánh không ngang bằng (Unit 4): not as + adj + as.',
         },
         {
-          content: '______ the film was very long, we watched it until the end.',
+          content:
+            '______ the film was very long, we watched it until the end.',
           options: ['Although', 'However', 'Because', 'Despite'],
           correctOption: 'Although',
-          explanation: '"Although" + mệnh đề (S + V) diễn tả sự nhượng bộ ("Mặc dù bộ phim rất dài...").',
+          explanation:
+            '"Although" + mệnh đề (S + V) diễn tả sự nhượng bộ ("Mặc dù bộ phim rất dài...").',
         },
       ],
     },
@@ -932,19 +1133,22 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Chương II & III: Nguyên tử, Bảng tuần hoàn, Phân tử và Liên kết hóa học',
+        title:
+          'Chương II & III: Nguyên tử, Bảng tuần hoàn, Phân tử và Liên kết hóa học',
         content:
           '1. Nguyên tử gồm hạt nhân (chứa proton mang điện tích dương +1 và neutron không mang điện) và lớp vỏ (chứa các electron mang điện tích âm -1). Trong nguyên tử: Số p = Số e. Khối lượng nguyên tử tập trung ở hạt nhân (đơn vị amu).\n2. Bảng tuần hoàn các nguyên tố hóa học: Ô nguyên tố (số hiệu nguyên tử = số p), Chu kì (gồm các nguyên tố có cùng số lớp electron - 7 chu kì), Nhóm (gồm các nguyên tố có số electron lớp ngoài cùng tương tự nhau).\n3. Đơn chất, hợp chất, phân tử; Liên kết ion (cho - nhận electron giữa kim loại điển hình và phi kim điển hình) và Liên kết cộng hóa trị (dùng chung electron); Hóa trị và công thức hóa học.',
       },
       {
         order: 2,
-        title: 'Chương IV, V, VI & VII: Tốc độ, Âm thanh, Ánh sáng và Từ trường',
+        title:
+          'Chương IV, V, VI & VII: Tốc độ, Âm thanh, Ánh sáng và Từ trường',
         content:
-          '1. Tốc độ chuyển động: v = s / t (đơn vị chuẩn m/s hoặc km/h; 1 m/s = 3,6 km/h). Đồ thị quãng đường - thời gian.\n2. Sóng âm truyền được trong chất rắn, lỏng, khí (v_rắn > v_lỏng > v_khí), không truyền được trong chân không. Độ cao của âm phụ thuộc tần số (Hz); Độ to của âm phụ thuộc biên độ dao động.\n3. Định luật phản xạ ánh sáng: Tia phản xạ nằm trong mặt phẳng tới, góc phản xạ bằng góc tới (i\' = i). Ảnh của vật tạo bởi gương phẳng là ảnh ảo, bằng vật và đối xứng với vật qua gương.\n4. Nam châm vĩnh cửu (hai cực Bắc N - Nam S), từ trường, từ phổ, đường sức từ (có chiều đi ra từ cực Bắc và đi vào cực Nam), từ trường Trái Đất và nam châm điện.',
+          "1. Tốc độ chuyển động: v = s / t (đơn vị chuẩn m/s hoặc km/h; 1 m/s = 3,6 km/h). Đồ thị quãng đường - thời gian.\n2. Sóng âm truyền được trong chất rắn, lỏng, khí (v_rắn > v_lỏng > v_khí), không truyền được trong chân không. Độ cao của âm phụ thuộc tần số (Hz); Độ to của âm phụ thuộc biên độ dao động.\n3. Định luật phản xạ ánh sáng: Tia phản xạ nằm trong mặt phẳng tới, góc phản xạ bằng góc tới (i' = i). Ảnh của vật tạo bởi gương phẳng là ảnh ảo, bằng vật và đối xứng với vật qua gương.\n4. Nam châm vĩnh cửu (hai cực Bắc N - Nam S), từ trường, từ phổ, đường sức từ (có chiều đi ra từ cực Bắc và đi vào cực Nam), từ trường Trái Đất và nam châm điện.",
       },
       {
         order: 3,
-        title: 'Chương VIII, IX, X & XI: Trao đổi chất, Cảm ứng, Sinh trưởng và Sinh sản ở sinh vật',
+        title:
+          'Chương VIII, IX, X & XI: Trao đổi chất, Cảm ứng, Sinh trưởng và Sinh sản ở sinh vật',
         content:
           '1. Quang hợp ở thực vật: Nước + Carbon dioxide --(Ánh sáng, Diệp lục)--> Glucose + Oxygen. Hô hấp tế bào: Glucose + Oxygen -> Carbon dioxide + Nước + Năng lượng (ATP).\n2. Vận chuyển các chất trong cây (mạch gỗ vận chuyển nước và muối khoáng từ rễ lên lá; mạch rây vận chuyển chất hữu cơ từ lá xuống các cơ quan) và ở động vật.\n3. Cảm ứng, tập tính, sinh trưởng và phát triển, sinh sản vô tính và sinh sản hữu tính ở sinh vật.',
       },
@@ -962,7 +1166,7 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
           {
             page: 52,
             content:
-              '[SGK Khoa học tự nhiên 7 - Kết nối tri thức - Chương IV, V, VI, VII: Vật lí] Công thức tính tốc độ: v = s / t (1 m/s = 3,6 km/h). Sóng âm truyền nhanh nhất trong chất rắn, chậm hơn trong chất lỏng và chất khí, không truyền được trong chân không. Định luật phản xạ ánh sáng: Góc phản xạ luôn bằng góc tới (i\' = i). Đường sức từ ở bên ngoài thanh nam châm là những đường cong đi ra từ cực Bắc (N) và đi vào cực Nam (S).',
+              "[SGK Khoa học tự nhiên 7 - Kết nối tri thức - Chương IV, V, VI, VII: Vật lí] Công thức tính tốc độ: v = s / t (1 m/s = 3,6 km/h). Sóng âm truyền nhanh nhất trong chất rắn, chậm hơn trong chất lỏng và chất khí, không truyền được trong chân không. Định luật phản xạ ánh sáng: Góc phản xạ luôn bằng góc tới (i' = i). Đường sức từ ở bên ngoài thanh nam châm là những đường cong đi ra từ cực Bắc (N) và đi vào cực Nam (S).",
           },
           {
             page: 105,
@@ -974,32 +1178,45 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Khoa học tự nhiên 7 - Kết nối tri thức',
-      description: 'Đề kiểm tra kiến thức Nguyên tử, Tốc độ, Ánh sáng và Quang hợp (KHTN 7 Kết nối tri thức).',
+      description:
+        'Đề kiểm tra kiến thức Nguyên tử, Tốc độ, Ánh sáng và Quang hợp (KHTN 7 Kết nối tri thức).',
       duration: 15,
       questions: [
         {
-          content: 'Trong nguyên tử trung hòa về điện, hạt nào ở lớp vỏ mang điện tích âm?',
+          content:
+            'Trong nguyên tử trung hòa về điện, hạt nào ở lớp vỏ mang điện tích âm?',
           options: ['Electron', 'Proton', 'Neutron', 'Hạt nhân'],
           correctOption: 'Electron',
-          explanation: 'Hạt electron ở lớp vỏ nguyên tử mang điện tích âm (-1), proton mang điện tích dương (+1), neutron không mang điện.',
+          explanation:
+            'Hạt electron ở lớp vỏ nguyên tử mang điện tích âm (-1), proton mang điện tích dương (+1), neutron không mang điện.',
         },
         {
-          content: 'Một ô tô đi được quãng đường 120 km trong thời gian 2 giờ. Tốc độ trung bình của ô tô đó là:',
+          content:
+            'Một ô tô đi được quãng đường 120 km trong thời gian 2 giờ. Tốc độ trung bình của ô tô đó là:',
           options: ['60 km/h', '240 km/h', '30 km/h', '122 km/h'],
           correctOption: '60 km/h',
           explanation: 'Áp dụng công thức v = s / t = 120 / 2 = 60 (km/h).',
         },
         {
-          content: 'Chiếu một tia sáng tới gương phẳng với góc tới i = 35°. Góc phản xạ i\' có giá trị bằng bao nhiêu?',
+          content:
+            "Chiếu một tia sáng tới gương phẳng với góc tới i = 35°. Góc phản xạ i' có giá trị bằng bao nhiêu?",
           options: ['35°', '55°', '70°', '90°'],
           correctOption: '35°',
-          explanation: 'Theo định luật phản xạ ánh sáng, góc phản xạ luôn bằng góc tới: i\' = i = 35°.',
+          explanation:
+            "Theo định luật phản xạ ánh sáng, góc phản xạ luôn bằng góc tới: i' = i = 35°.",
         },
         {
-          content: 'Trong thân cây, mạch gỗ có chức năng vận chuyển chủ yếu các chất nào từ rễ lên lá?',
-          options: ['Nước và muối khoáng', 'Chất hữu cơ do lá tổng hợp', 'Khí oxygen', 'Chất diệp lục'],
+          content:
+            'Trong thân cây, mạch gỗ có chức năng vận chuyển chủ yếu các chất nào từ rễ lên lá?',
+          options: [
+            'Nước và muối khoáng',
+            'Chất hữu cơ do lá tổng hợp',
+            'Khí oxygen',
+            'Chất diệp lục',
+          ],
           correctOption: 'Nước và muối khoáng',
-          explanation: 'Mạch gỗ vận chuyển nước và muối khoáng hòa tan từ rễ lên lá; còn mạch rây vận chuyển chất hữu cơ từ lá xuống.',
+          explanation:
+            'Mạch gỗ vận chuyển nước và muối khoáng hòa tan từ rễ lên lá; còn mạch rây vận chuyển chất hữu cơ từ lá xuống.',
         },
       ],
     },
@@ -1014,19 +1231,22 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Phần Lịch sử (Chương 1 - 4): Tây Âu, Phát kiến địa lí, Trung Quốc, Ấn Độ và Đông Nam Á trung đại',
+        title:
+          'Phần Lịch sử (Chương 1 - 4): Tây Âu, Phát kiến địa lí, Trung Quốc, Ấn Độ và Đông Nam Á trung đại',
         content:
           '1. Sự hình thành và phát triển của chế độ phong kiến ở Tây Âu; Các cuộc phát kiến địa lí lớn thế kỉ XV - XVI (C. Cô-lôm-bô tìm ra châu Mỹ năm 1492, V. Ga-ma đến Ấn Độ, Ph. Ma-gien-lăng vòng quanh Trái Đất); Phong trào Văn hóa Phục hưng và Cải cách tôn giáo.\n2. Trung Quốc từ thế kỉ VII đến giữa thế kỉ XIX (Đường, Tống, Nguyên, Minh, Thanh) và Ấn Độ thời phong kiến (vương triều Gúp-ta, Đê-li, Mô-gôn).',
       },
       {
         order: 2,
-        title: 'Phần Lịch sử (Chương 5): Việt Nam từ đầu thế kỉ X đến đầu thế kỉ XVI (Đại Việt)',
+        title:
+          'Phần Lịch sử (Chương 5): Việt Nam từ đầu thế kỉ X đến đầu thế kỉ XVI (Đại Việt)',
         content:
           '1. Thời Ngô - Đinh - Tiền Lê (939 - 1009): Đinh Bộ Lĩnh dẹp loạn 12 sứ quân lập nước Đại Cồ Việt (năm 968, đóng đô ở Hoa Lư); Lê Hoàn đánh tan quân Tống xâm lược năm 981.\n2. Thời Lý (1009 - 1225): Năm 1010 Lý Công Uẩn dời đô về Đại La và đổi tên thành Thăng Long; Năm 1054 đổi quốc hiệu là Đại Việt; Lý Thường Kiệt kháng chiến chống Tống (1075 - 1077) trên sông Như Nguyệt.\n3. Thời Trần (1226 - 1400): Ba lần kháng chiến chống quân xâm lược Mông - Nguyên thắng lợi (1258, 1285, 1287 - 1288).\n4. Khởi nghĩa Lam Sơn (1418 - 1427) do Lê Lợi và Nguyễn Trãi lãnh đạo đánh đuổi quân Minh và nước Đại Việt thời Lê sơ (vua Lê Thái Tổ, Lê Thánh Tông, Bộ luật Hồng Đức).',
       },
       {
         order: 3,
-        title: 'Phần Địa lí (Chương 1 - 6): Thiên nhiên và dân cư các châu lục trên thế giới',
+        title:
+          'Phần Địa lí (Chương 1 - 6): Thiên nhiên và dân cư các châu lục trên thế giới',
         content:
           '1. Châu Âu: Địa hình đồng bằng chiếm 2/3 diện tích, khí hậu ôn đới hải dương và ôn đới lục địa, dân số già hóa, đô thị hóa cao, Liên minh châu Âu (EU).\n2. Châu Á: Châu lục rộng nhất thế giới (~44,4 triệu km²), địa hình núi và sơn nguyên đồ sộ (đỉnh Everest 8848m), khí hậu gió mùa và lục địa khô, đông dân nhất thế giới.\n3. Châu Phi (khí hậu nóng và khô bậc nhất, hoang mạc Sahara), Châu Mỹ (kênh đào Panama nối Bắc Mỹ và Nam Mỹ, rừng nhiệt đới Amazon), Châu Đại Dương và Châu Nam Cực (châu lục lạnh nhất, Hiệp ước Nam Cực 1959).',
       },
@@ -1051,26 +1271,43 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Lịch sử và Địa lí 7 - Kết nối tri thức',
-      description: 'Đề kiểm tra kiến thức Lịch sử Đại Việt (Lý - Trần - Lê sơ) và Địa lí các châu lục lớp 7.',
+      description:
+        'Đề kiểm tra kiến thức Lịch sử Đại Việt (Lý - Trần - Lê sơ) và Địa lí các châu lục lớp 7.',
       duration: 15,
       questions: [
         {
-          content: 'Năm 1010, vị vua nào đã ban "Chiếu dời đô" chuyển kinh đô từ Hoa Lư về Đại La (Thăng Long)?',
-          options: ['Lý Thái Tổ (Lý Công Uẩn)', 'Đinh Tiên Hoàng', 'Lê Đại Hành', 'Trần Nhân Tông'],
+          content:
+            'Năm 1010, vị vua nào đã ban "Chiếu dời đô" chuyển kinh đô từ Hoa Lư về Đại La (Thăng Long)?',
+          options: [
+            'Lý Thái Tổ (Lý Công Uẩn)',
+            'Đinh Tiên Hoàng',
+            'Lê Đại Hành',
+            'Trần Nhân Tông',
+          ],
           correctOption: 'Lý Thái Tổ (Lý Công Uẩn)',
-          explanation: 'Mùa thu năm 1010, vua Lý Thái Tổ (Lý Công Uẩn) quyết định dời đô từ Hoa Lư (Ninh Bình) về Đại La và đổi tên thành Thăng Long.',
+          explanation:
+            'Mùa thu năm 1010, vua Lý Thái Tổ (Lý Công Uẩn) quyết định dời đô từ Hoa Lư (Ninh Bình) về Đại La và đổi tên thành Thăng Long.',
         },
         {
-          content: 'Trong thế kỉ XIII, quân dân nhà Trần đã mấy lần đánh thắng quân xâm lược Mông - Nguyên?',
-          options: ['3 lần (1258, 1285, 1287 - 1288)', '2 lần', '1 lần', '4 lần'],
+          content:
+            'Trong thế kỉ XIII, quân dân nhà Trần đã mấy lần đánh thắng quân xâm lược Mông - Nguyên?',
+          options: [
+            '3 lần (1258, 1285, 1287 - 1288)',
+            '2 lần',
+            '1 lần',
+            '4 lần',
+          ],
           correctOption: '3 lần (1258, 1285, 1287 - 1288)',
-          explanation: 'Ba lần kháng chiến chống quân Mông - Nguyên của nhà Trần diễn ra vào các năm 1258, 1285 và 1287 - 1288.',
+          explanation:
+            'Ba lần kháng chiến chống quân Mông - Nguyên của nhà Trần diễn ra vào các năm 1258, 1285 và 1287 - 1288.',
         },
         {
-          content: 'Châu lục nào có diện tích lớn nhất và số dân đông nhất trên thế giới?',
+          content:
+            'Châu lục nào có diện tích lớn nhất và số dân đông nhất trên thế giới?',
           options: ['Châu Á', 'Châu Phi', 'Châu Mỹ', 'Châu Âu'],
           correctOption: 'Châu Á',
-          explanation: 'Châu Á là châu lục có diện tích lớn nhất (~44,4 triệu km² tính cả các đảo) và quy mô dân số đông nhất thế giới.',
+          explanation:
+            'Châu Á là châu lục có diện tích lớn nhất (~44,4 triệu km² tính cả các đảo) và quy mô dân số đông nhất thế giới.',
         },
       ],
     },
@@ -1085,13 +1322,15 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Bài 1 - Bài 5: Truyền thống quê hương, Cảm thông chia sẻ, Học tập tự giác, Giữ chữ tín & Bảo tồn di sản',
+        title:
+          'Bài 1 - Bài 5: Truyền thống quê hương, Cảm thông chia sẻ, Học tập tự giác, Giữ chữ tín & Bảo tồn di sản',
         content:
           '1. Tự hào về truyền thống quê hương; Quan tâm, cảm thông và chia sẻ với mọi người.\n2. Học tập tự giác, tích cực: Chủ động lập kế hoạch học tập và rèn luyện không đợi nhắc nhở.\n3. Giữ chữ tín: Coi trọng lòng tin của mọi người đối với mình, biết trọng lời hứa và thực hiện đúng cam kết.\n4. Bảo tồn di sản văn hóa: Di sản văn hóa vật thể (di tích lịch sử, danh lam thắng cảnh, cổ vật) và Di sản văn hóa phi vật thể (tiếng nói, chữ viết, lễ hội, nghệ thuật trình diễn dân gian như Nhã nhạc cung đình Huế, Dân ca Quan họ).',
       },
       {
         order: 2,
-        title: 'Bài 6 - Bài 10: Ứng phó tâm lí căng thẳng, Phòng chống bạo lực học đường, Quản lý tiền & Gia đình',
+        title:
+          'Bài 6 - Bài 10: Ứng phó tâm lí căng thẳng, Phòng chống bạo lực học đường, Quản lý tiền & Gia đình',
         content:
           '1. Ứng phó với tâm lí căng thẳng và Phòng, chống bạo lực học đường (không cổ vũ, kịp thời báo cho thầy cô, cha mẹ hoặc cơ quan chức năng).\n2. Quản lí tiền hiệu quả: Lập kế hoạch thu - chi hợp lí, ưu tiên nhu cầu thiết yếu và tiết kiệm dự phòng.\n3. Phòng, chống tệ nạn xã hội (ma túy, cờ bạc, mê tín dị đoan) và Quyền, nghĩa vụ của công dân trong gia đình (ông bà, cha mẹ yêu thương, nuôi dưỡng, giáo dục con cháu; con cháu hiếu thảo, kính trọng, chăm sóc ông bà, cha mẹ).',
       },
@@ -1116,20 +1355,36 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Giáo dục công dân 7 - Kết nối tri thức',
-      description: 'Đề kiểm tra kiến thức Giữ chữ tín, Di sản văn hóa, Phòng chống bạo lực học đường lớp 7.',
+      description:
+        'Đề kiểm tra kiến thức Giữ chữ tín, Di sản văn hóa, Phòng chống bạo lực học đường lớp 7.',
       duration: 15,
       questions: [
         {
-          content: 'Di sản nào sau đây của Việt Nam thuộc loại "Di sản văn hóa phi vật thể"?',
-          options: ['Dân ca Quan họ Bắc Ninh', 'Phố cổ Hội An', 'Hoàng thành Thăng Long', 'Vịnh Hạ Long'],
+          content:
+            'Di sản nào sau đây của Việt Nam thuộc loại "Di sản văn hóa phi vật thể"?',
+          options: [
+            'Dân ca Quan họ Bắc Ninh',
+            'Phố cổ Hội An',
+            'Hoàng thành Thăng Long',
+            'Vịnh Hạ Long',
+          ],
           correctOption: 'Dân ca Quan họ Bắc Ninh',
-          explanation: 'Dân ca Quan họ Bắc Ninh là nghệ thuật trình diễn dân gian nên thuộc Di sản văn hóa phi vật thể; các di sản còn lại là di sản vật thể/thiên nhiên.',
+          explanation:
+            'Dân ca Quan họ Bắc Ninh là nghệ thuật trình diễn dân gian nên thuộc Di sản văn hóa phi vật thể; các di sản còn lại là di sản vật thể/thiên nhiên.',
         },
         {
-          content: 'Khi chứng kiến bạn học cùng trường bị một nhóm bạn khác đe dọa, bắt nạt, em nên làm gì?',
-          options: ['Báo ngay cho thầy cô giáo, cha mẹ hoặc người có trách nhiệm để can thiệp kịp thời', 'Đứng quay video đăng lên mạng xã hội để câu lượt xem', 'Cổ vũ và tham gia trêu chọc cùng nhóm bạn đó', 'Im lặng làm ngơ vì không liên quan đến mình'],
-          correctOption: 'Báo ngay cho thầy cô giáo, cha mẹ hoặc người có trách nhiệm để can thiệp kịp thời',
-          explanation: 'Theo Bài 7 (Phòng, chống bạo lực học đường), học sinh cần tìm kiếm sự hỗ trợ từ giáo viên, nhà trường, gia đình để ngăn chặn hành vi bạo lực an toàn.',
+          content:
+            'Khi chứng kiến bạn học cùng trường bị một nhóm bạn khác đe dọa, bắt nạt, em nên làm gì?',
+          options: [
+            'Báo ngay cho thầy cô giáo, cha mẹ hoặc người có trách nhiệm để can thiệp kịp thời',
+            'Đứng quay video đăng lên mạng xã hội để câu lượt xem',
+            'Cổ vũ và tham gia trêu chọc cùng nhóm bạn đó',
+            'Im lặng làm ngơ vì không liên quan đến mình',
+          ],
+          correctOption:
+            'Báo ngay cho thầy cô giáo, cha mẹ hoặc người có trách nhiệm để can thiệp kịp thời',
+          explanation:
+            'Theo Bài 7 (Phòng, chống bạo lực học đường), học sinh cần tìm kiếm sự hỗ trợ từ giáo viên, nhà trường, gia đình để ngăn chặn hành vi bạo lực an toàn.',
         },
       ],
     },
@@ -1144,13 +1399,15 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     lessons: [
       {
         order: 1,
-        title: 'Chủ đề 1, 2 & 3: Thiết bị vào - ra, Phần mềm, Quản lí dữ liệu & Ứng xử trên mạng xã hội',
+        title:
+          'Chủ đề 1, 2 & 3: Thiết bị vào - ra, Phần mềm, Quản lí dữ liệu & Ứng xử trên mạng xã hội',
         content:
           '1. Thiết bị vào (Input devices: bàn phím, chuột, micro, máy quét) và Thiết bị ra (Output devices: màn hình, máy in, loa, máy chiếu); màn hình cảm ứng vừa là thiết bị vào vừa là thiết bị ra.\n2. Hệ điều hành (Windows, macOS, Linux, Android, iOS) quản lí phần cứng và cung cấp môi trường chạy phần mềm ứng dụng. Phần mềm nguồn mở và phần mềm thương mại.\n3. Văn hóa ứng xử qua mạng xã hội và bảo vệ thông tin cá nhân.',
       },
       {
         order: 2,
-        title: 'Chủ đề 4 & 5: Phần mềm bảng tính, Bài trình chiếu và Thuật toán tìm kiếm - sắp xếp',
+        title:
+          'Chủ đề 4 & 5: Phần mềm bảng tính, Bài trình chiếu và Thuật toán tìm kiếm - sắp xếp',
         content:
           '1. Phần mềm bảng tính (Excel): Ô tính, vùng dữ liệu (ví dụ A1:C10), công thức bắt đầu bằng dấu "=" và các hàm cơ bản: SUM (tính tổng), AVERAGE (tính trung bình cộng), MAX (lớn nhất), MIN (nhỏ nhất), COUNT (đếm số).\n2. Thuật toán tìm kiếm tuần tự (Sequential Search) duyệt lần lượt từ đầu đến cuối danh sách.\n3. Thuật toán tìm kiếm nhị phân (Binary Search) áp dụng trên danh sách đã được sắp xếp bằng cách chia đôi vùng tìm kiếm ở mỗi bước.\n4. Thuật toán sắp xếp nổi bọt (Bubble Sort) và sắp xếp chọn (Selection Sort).',
       },
@@ -1174,21 +1431,38 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
       },
     ],
     quiz: {
-      title: 'Kiểm tra Tin học 7 - Kết nối tri thức: Bảng tính & Thuật toán tìm kiếm',
-      description: 'Đề kiểm tra kiến thức Tin học lớp 7 theo bộ sách Kết nối tri thức với cuộc sống.',
+      title:
+        'Kiểm tra Tin học 7 - Kết nối tri thức: Bảng tính & Thuật toán tìm kiếm',
+      description:
+        'Đề kiểm tra kiến thức Tin học lớp 7 theo bộ sách Kết nối tri thức với cuộc sống.',
       duration: 15,
       questions: [
         {
-          content: 'Trong phần mềm bảng tính, hàm nào dùng để tính trung bình cộng các giá trị số trong vùng A1:A5?',
-          options: ['=AVERAGE(A1:A5)', '=SUM(A1:A5)', '=MAX(A1:A5)', '=COUNT(A1:A5)'],
+          content:
+            'Trong phần mềm bảng tính, hàm nào dùng để tính trung bình cộng các giá trị số trong vùng A1:A5?',
+          options: [
+            '=AVERAGE(A1:A5)',
+            '=SUM(A1:A5)',
+            '=MAX(A1:A5)',
+            '=COUNT(A1:A5)',
+          ],
           correctOption: '=AVERAGE(A1:A5)',
-          explanation: 'Hàm AVERAGE dùng để tính trung bình cộng, SUM tính tổng, MAX tìm giá trị lớn nhất, COUNT đếm các ô chứa số.',
+          explanation:
+            'Hàm AVERAGE dùng để tính trung bình cộng, SUM tính tổng, MAX tìm giá trị lớn nhất, COUNT đếm các ô chứa số.',
         },
         {
-          content: 'Điều kiện bắt buộc để áp dụng được "Thuật toán tìm kiếm nhị phân" trên một danh sách là gì?',
-          options: ['Danh sách phải được sắp xếp theo thứ tự tăng dần hoặc giảm dần', 'Danh sách phải có ít hơn 10 phần tử', 'Danh sách chỉ chứa các chữ cái', 'Danh sách được sắp xếp ngẫu nhiên'],
-          correctOption: 'Danh sách phải được sắp xếp theo thứ tự tăng dần hoặc giảm dần',
-          explanation: 'Theo Bài 15 Tin học 7, thuật toán tìm kiếm nhị phân chỉ hoạt động đúng trên danh sách đã được sắp xếp.',
+          content:
+            'Điều kiện bắt buộc để áp dụng được "Thuật toán tìm kiếm nhị phân" trên một danh sách là gì?',
+          options: [
+            'Danh sách phải được sắp xếp theo thứ tự tăng dần hoặc giảm dần',
+            'Danh sách phải có ít hơn 10 phần tử',
+            'Danh sách chỉ chứa các chữ cái',
+            'Danh sách được sắp xếp ngẫu nhiên',
+          ],
+          correctOption:
+            'Danh sách phải được sắp xếp theo thứ tự tăng dần hoặc giảm dần',
+          explanation:
+            'Theo Bài 15 Tin học 7, thuật toán tìm kiếm nhị phân chỉ hoạt động đúng trên danh sách đã được sắp xếp.',
         },
       ],
     },
@@ -1229,20 +1503,30 @@ export const CURRICULUM_KNTT_6_7: CurriculumCourseSeed[] = [
     ],
     quiz: {
       title: 'Kiểm tra Công nghệ 7 - Kết nối tri thức: Nông - Lâm - Ngư nghiệp',
-      description: 'Đề kiểm tra kiến thức Trồng trọt, Lâm nghiệp, Chăn nuôi và Thủy sản lớp 7.',
+      description:
+        'Đề kiểm tra kiến thức Trồng trọt, Lâm nghiệp, Chăn nuôi và Thủy sản lớp 7.',
       duration: 15,
       questions: [
         {
-          content: 'Vườn quốc gia Cúc Phương thuộc loại rừng nào theo mục đích sử dụng?',
-          options: ['Rừng đặc dụng', 'Rừng sản xuất', 'Rừng phòng hộ đầu nguồn', 'Rừng phòng hộ chắn sóng'],
+          content:
+            'Vườn quốc gia Cúc Phương thuộc loại rừng nào theo mục đích sử dụng?',
+          options: [
+            'Rừng đặc dụng',
+            'Rừng sản xuất',
+            'Rừng phòng hộ đầu nguồn',
+            'Rừng phòng hộ chắn sóng',
+          ],
           correctOption: 'Rừng đặc dụng',
-          explanation: 'Các vườn quốc gia, khu bảo tồn thiên nhiên thuộc loại Rừng đặc dụng nhằm bảo tồn hệ sinh thái và nguồn gen sinh vật rừng.',
+          explanation:
+            'Các vườn quốc gia, khu bảo tồn thiên nhiên thuộc loại Rừng đặc dụng nhằm bảo tồn hệ sinh thái và nguồn gen sinh vật rừng.',
         },
         {
-          content: 'Phương pháp nhân giống cây trồng nào tạo ra cây con từ một đoạn cành đã được bó bầu cho ra rễ ngay trên cây mẹ rồi mới cắt đem trồng?',
+          content:
+            'Phương pháp nhân giống cây trồng nào tạo ra cây con từ một đoạn cành đã được bó bầu cho ra rễ ngay trên cây mẹ rồi mới cắt đem trồng?',
           options: ['Chiết cành', 'Giâm cành', 'Ghép mắt', 'Gieo bằng hạt'],
           correctOption: 'Chiết cành',
-          explanation: 'Chiết cành là phương pháp kích thích cành ra rễ ngay trên cây mẹ bằng bầu đất ẩm rồi mới cắt rời đem trồng.',
+          explanation:
+            'Chiết cành là phương pháp kích thích cành ra rễ ngay trên cây mẹ bằng bầu đất ẩm rồi mới cắt rời đem trồng.',
         },
       ],
     },

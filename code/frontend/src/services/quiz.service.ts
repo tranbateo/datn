@@ -15,6 +15,7 @@ export interface Question {
 export interface Quiz {
   id: string;
   subjectId: string;
+  subject?: { id: string; name: string; grade?: number | null } | null;
   grade: number;
   title: string;
   description: string;
@@ -36,6 +37,9 @@ export interface QuestionResult {
   isCorrect: boolean;
   errorAnalysis?: string | null;
   correction?: string | null;
+  formulas?: string[];
+  correctionSteps?: string[];
+  rememberTip?: string | null;
   explanation?: string | null;
 }
 
@@ -43,6 +47,8 @@ export interface QuizAttemptResponse {
   attemptId: string;
   quizId?: string;
   quizTitle?: string;
+  subjectId?: string | null;
+  subjectName?: string;
   score: number;
   normalizedScore?: number;
   totalQuestions: number;
@@ -73,6 +79,7 @@ export interface QuizAttemptDetailResponse {
   quizId: string;
   quizTitle: string;
   quizDescription: string;
+  subjectId?: string | null;
   subjectName: string;
   duration: number;
   score: number;

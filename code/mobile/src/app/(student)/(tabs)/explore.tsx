@@ -44,6 +44,8 @@ export default function StudentAiTutorScreen() {
     subjectId?: string;
     subjectName?: string;
     prefill?: string;
+    autoSend?: string;
+    askNonce?: string;
   }>();
   const { user, updateUser } = useAuthStore();
 
@@ -73,6 +75,19 @@ export default function StudentAiTutorScreen() {
   const listRef = useRef<FlatList<ChatMessageItem>>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const streamSeqRef = useRef(0);
+  const handledAskNonceRef = useRef<string | null>(null);
+  const subjectsRef = useRef<Subject[]>([]);
+  const activeSessionIdRef = useRef<string | null>(null);
+  const selectedSubjectIdRef = useRef<string | null>(params.subjectId || null);
+  useEffect(() => {
+    subjectsRef.current = subjects;
+  }, [subjects]);
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
+  useEffect(() => {
+    selectedSubjectIdRef.current = selectedSubjectId;
+  }, [selectedSubjectId]);
 
   const cancelActiveStream = useCallback(() => {
     streamSeqRef.current += 1;
@@ -93,7 +108,213 @@ export default function StudentAiTutorScreen() {
     };
   }, []);
 
+  const executeSend = useCallback(
+    async (options: {
+      promptText: string;
+      imageToSend?: { uri: string; name?: string; type?: string } | null;
+      overrideSubjectId?: string | null;
+      overrideSubjectName?: string | null;
+      forceNewSession?: boolean;
+      currentSessionId?: string | null;
+    }) => {
+      const promptText = options.promptText.trim();
+      const imageToSend = options.imageToSend ?? null;
+      if (!promptText && !imageToSend) return;
+
+      const finalPrompt =
+        promptText || 'Hãy giúp em giải bài tập trong ảnh đính kèm.';
+      const targetSubjectId =
+        options.overrideSubjectId !== undefined
+          ? options.overrideSubjectId
+          : selectedSubjectIdRef.current;
+
+      const tempUserMsg: ChatMessageItem = {
+        id: `temp-${Date.now()}`,
+        role: 'user',
+        content: finalPrompt,
+        imageUrl: imageToSend?.uri || null,
+        createdAt: new Date().toISOString(),
+      };
+
+      const mySeq = ++streamSeqRef.current;
+      const controller = new AbortController();
+      streamAbortRef.current = controller;
+
+      setInputText('');
+      setPickedImage(null);
+      if (options.forceNewSession) {
+        setActiveSessionId(null);
+        setMessages([tempUserMsg]);
+      } else {
+        setMessages((prev) => [...prev, tempUserMsg]);
+      }
+      setSending(true);
+      setHasStreamedChunk(false);
+
+      try {
+        let sid = options.forceNewSession
+          ? null
+          : (options.currentSessionId ?? activeSessionIdRef.current);
+
+        if (!sid) {
+          const subObj = subjectsRef.current.find((s) => s.id === targetSubjectId);
+          const sessionTitle = options.forceNewSession
+            ? `Giải thích câu sai${options.overrideSubjectName || subObj?.name ? ` - ${options.overrideSubjectName || subObj?.name}` : ''}`
+            : finalPrompt.slice(0, 50);
+          const created = await chatApi.createSession({
+            title: sessionTitle,
+            subjectId: targetSubjectId || undefined,
+          });
+          if (streamSeqRef.current !== mySeq) return;
+          sid = created.id;
+          setActiveSessionId(sid);
+          setSessions((prev) => [
+            {
+              ...created,
+              subject: subObj
+                ? { id: subObj.id, name: subObj.name }
+                : options.overrideSubjectName && targetSubjectId
+                  ? { id: targetSubjectId, name: options.overrideSubjectName }
+                  : undefined,
+            },
+            ...prev.filter((s) => s.id !== created.id),
+          ]);
+        }
+
+        const tempAiId = `stream-${Date.now()}`;
+        let receivedStreamChunk = false;
+
+        try {
+          const streamed = await chatApi.sendMessageStream(
+            sid,
+            finalPrompt,
+            imageToSend,
+            (delta) => {
+              if (streamSeqRef.current !== mySeq) return;
+              if (!receivedStreamChunk) {
+                receivedStreamChunk = true;
+                setHasStreamedChunk(true);
+              }
+              setMessages((prev) => {
+                const exists = prev.some((m) => m.id === tempAiId);
+                if (!exists) {
+                  return [
+                    ...prev,
+                    {
+                      id: tempAiId,
+                      role: 'assistant',
+                      content: delta,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ];
+                }
+                return prev.map((m) =>
+                  m.id === tempAiId ? { ...m, content: `${m.content}${delta}` } : m,
+                );
+              });
+              listRef.current?.scrollToEnd({ animated: false });
+            },
+            false,
+            controller.signal,
+          );
+
+          if (streamSeqRef.current !== mySeq) return;
+
+          const finalText =
+            streamed.content.trim() ||
+            'Thầy/Cô AI đã nhận câu hỏi nhưng chưa có nội dung trả lời. Em thử hỏi cụ thể hơn nhé!';
+
+          setMessages((prev) => {
+            const finalAiMsg: ChatMessageItem = {
+              id: streamed.messageId || tempAiId,
+              role: 'assistant',
+              content: finalText,
+              citations: streamed.citations,
+              createdAt: new Date().toISOString(),
+            };
+            const exists = prev.some((m) => m.id === tempAiId);
+            return exists
+              ? prev.map((m) => (m.id === tempAiId ? finalAiMsg : m))
+              : [...prev, finalAiMsg];
+          });
+          setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
+        } catch (streamErr) {
+          if (
+            streamSeqRef.current !== mySeq ||
+            (streamErr instanceof Error && streamErr.name === 'AbortError')
+          ) {
+            return;
+          }
+          // Never double-call on client/quota/auth errors (400, 401, 403, 429)
+          const status = streamErr instanceof ApiError ? streamErr.status : 0;
+          const isClientBusinessError =
+            status >= 400 && status < 500 && status !== 404 && status !== 408;
+          if (receivedStreamChunk || isClientBusinessError) {
+            throw streamErr;
+          }
+          const reply = await chatApi.sendMessage(sid, finalPrompt, imageToSend);
+          if (streamSeqRef.current !== mySeq) return;
+          setMessages((prev) => [
+            ...prev.filter((m) => m.id !== tempUserMsg.id && m.id !== tempAiId),
+            { ...reply.userMsg, imageUrl: imageToSend?.uri || reply.userMsg.imageUrl },
+            { ...reply.aiMsg, citations: reply.citations || reply.aiMsg.citations },
+          ]);
+          setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
+        }
+      } catch (err: unknown) {
+        if (
+          streamSeqRef.current !== mySeq ||
+          (err instanceof Error && err.name === 'AbortError')
+        ) {
+          return;
+        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: 'assistant',
+            content:
+              err instanceof Error
+                ? err.message
+                : 'Xin lỗi, kết nối Gia sư AI đang tạm gián đoạn. Em thử lại nhé!',
+          },
+        ]);
+      } finally {
+        if (streamAbortRef.current === controller) {
+          streamAbortRef.current = null;
+        }
+        if (streamSeqRef.current === mySeq) {
+          setSending(false);
+          setHasStreamedChunk(false);
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
+    if (params.autoSend === '1' && params.prefill) {
+      const nonce = params.askNonce || `${params.subjectId || ''}:${params.prefill.slice(0, 40)}`;
+      if (handledAskNonceRef.current === nonce) return;
+      handledAskNonceRef.current = nonce;
+
+      const runAutoAsk = async () => {
+        await Promise.resolve();
+        cancelActiveStream();
+        if (params.subjectId) {
+          setSelectedSubjectId(params.subjectId);
+        }
+        await executeSend({
+          promptText: params.prefill || '',
+          overrideSubjectId: params.subjectId || null,
+          overrideSubjectName: params.subjectName || null,
+          forceNewSession: true,
+        });
+      };
+      void runAutoAsk();
+      return;
+    }
+
     if (params.subjectId) {
       cancelActiveStream();
       setSelectedSubjectId(params.subjectId);
@@ -103,7 +324,15 @@ export default function StudentAiTutorScreen() {
     if (params.prefill) {
       setInputText(params.prefill);
     }
-  }, [params.subjectId, params.prefill, cancelActiveStream]);
+  }, [
+    params.subjectId,
+    params.subjectName,
+    params.prefill,
+    params.autoSend,
+    params.askNonce,
+    cancelActiveStream,
+    executeSend,
+  ]);
 
   const loadInitial = useCallback(async () => {
     setLoadingInit(true);
@@ -185,149 +414,10 @@ export default function StudentAiTutorScreen() {
     if (!text && !pickedImage) return;
     if (sending) return;
 
-    const promptText = text || 'Hãy giúp em giải bài tập trong ảnh đính kèm.';
-    const tempUserMsg: ChatMessageItem = {
-      id: `temp-${Date.now()}`,
-      role: 'user',
-      content: promptText,
-      imageUrl: pickedImage?.uri || null,
-      createdAt: new Date().toISOString(),
-    };
-
-    const imageToSend = pickedImage;
-    const mySeq = ++streamSeqRef.current;
-    const controller = new AbortController();
-    streamAbortRef.current = controller;
-
-    setInputText('');
-    setPickedImage(null);
-    setMessages((prev) => [...prev, tempUserMsg]);
-    setSending(true);
-    setHasStreamedChunk(false);
-
-    try {
-      let sid = activeSessionId;
-      if (!sid) {
-        const subObj = subjects.find((s) => s.id === selectedSubjectId);
-        const created = await chatApi.createSession({
-          title: promptText.slice(0, 50),
-          subjectId: selectedSubjectId || undefined,
-        });
-        if (streamSeqRef.current !== mySeq) return;
-        sid = created.id;
-        setActiveSessionId(sid);
-        setSessions((prev) => [
-          { ...created, subject: subObj ? { id: subObj.id, name: subObj.name } : undefined },
-          ...prev,
-        ]);
-      }
-
-      const tempAiId = `stream-${Date.now()}`;
-      let receivedStreamChunk = false;
-
-      try {
-        const streamed = await chatApi.sendMessageStream(
-          sid,
-          promptText,
-          imageToSend,
-          (delta) => {
-            if (streamSeqRef.current !== mySeq) return;
-            if (!receivedStreamChunk) {
-              receivedStreamChunk = true;
-              setHasStreamedChunk(true);
-            }
-            setMessages((prev) => {
-              const exists = prev.some((m) => m.id === tempAiId);
-              if (!exists) {
-                return [
-                  ...prev,
-                  {
-                    id: tempAiId,
-                    role: 'assistant',
-                    content: delta,
-                    createdAt: new Date().toISOString(),
-                  },
-                ];
-              }
-              return prev.map((m) =>
-                m.id === tempAiId ? { ...m, content: `${m.content}${delta}` } : m,
-              );
-            });
-            listRef.current?.scrollToEnd({ animated: false });
-          },
-          false,
-          controller.signal,
-        );
-
-        if (streamSeqRef.current !== mySeq) return;
-
-        const finalText =
-          streamed.content.trim() ||
-          'Thầy/Cô AI đã nhận câu hỏi nhưng chưa có nội dung trả lời. Em thử hỏi cụ thể hơn nhé!';
-
-        setMessages((prev) => {
-          const finalAiMsg: ChatMessageItem = {
-            id: streamed.messageId || tempAiId,
-            role: 'assistant',
-            content: finalText,
-            citations: streamed.citations,
-            createdAt: new Date().toISOString(),
-          };
-          const exists = prev.some((m) => m.id === tempAiId);
-          return exists
-            ? prev.map((m) => (m.id === tempAiId ? finalAiMsg : m))
-            : [...prev, finalAiMsg];
-        });
-        setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
-      } catch (streamErr) {
-        if (
-          streamSeqRef.current !== mySeq ||
-          (streamErr instanceof Error && streamErr.name === 'AbortError')
-        ) {
-          return;
-        }
-        // Never double-call on client/quota/auth errors (400, 401, 403, 429)
-        const status = streamErr instanceof ApiError ? streamErr.status : 0;
-        const isClientBusinessError = status >= 400 && status < 500 && status !== 404 && status !== 408;
-        if (receivedStreamChunk || isClientBusinessError) {
-          throw streamErr;
-        }
-        const reply = await chatApi.sendMessage(sid, promptText, imageToSend);
-        if (streamSeqRef.current !== mySeq) return;
-        setMessages((prev) => [
-          ...prev.filter((m) => m.id !== tempUserMsg.id && m.id !== tempAiId),
-          { ...reply.userMsg, imageUrl: imageToSend?.uri || reply.userMsg.imageUrl },
-          { ...reply.aiMsg, citations: reply.citations || reply.aiMsg.citations },
-        ]);
-        setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
-      }
-    } catch (err: unknown) {
-      if (
-        streamSeqRef.current !== mySeq ||
-        (err instanceof Error && err.name === 'AbortError')
-      ) {
-        return;
-      }
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'assistant',
-          content:
-            err instanceof Error
-              ? err.message
-              : 'Xin lỗi, kết nối Gia sư AI đang tạm gián đoạn. Em thử lại nhé!',
-        },
-      ]);
-    } finally {
-      if (streamAbortRef.current === controller) {
-        streamAbortRef.current = null;
-      }
-      if (streamSeqRef.current === mySeq) {
-        setSending(false);
-        setHasStreamedChunk(false);
-      }
-    }
+    await executeSend({
+      promptText: text,
+      imageToSend: pickedImage,
+    });
   };
 
   const handleSubmitReport = async () => {

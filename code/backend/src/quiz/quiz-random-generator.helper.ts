@@ -953,7 +953,174 @@ function buildParametricSubjectQuestions(
             content: `[Mức 4: Vận dụng cao - Khó] [Tự luận - Công nghệ ${grade}] Một thiết bị điện gia đình có công suất định mức P = ${pWatt} W hoạt động trung bình ${hours} giờ mỗi ngày. Tính điện năng tiêu thụ A (số điện kWh) của thiết bị đó trong ${days} ngày (ghi kết quả bằng số).`,
             options: [],
             correctOption: `${kwh}`,
-            explanation: `Đổi P = ${pWatt} W = ${pWatt / 1000} kW. Điện năng tiêu thụ trong ${days} ngày: A = P × t = ${pWatt / 1000} × ${hours} × ${days} = ${kwh} (kWh).`,
+            explanation: `Công thức: A = P × t (trong đó P đổi sang kW, t tính theo giờ). Bước 1: Đổi công suất P = ${pWatt} W = ${pWatt / 1000} kW. Bước 2: Tính tổng thời gian hoạt động t = ${hours} × ${days} = ${hours * days} giờ. Bước 3: Tính điện năng tiêu thụ A = ${pWatt / 1000} × ${hours * days} = ${kwh} (kWh). Lưu ý: Phải đổi W sang kW (chia 1000) trước khi nhân để ra đơn vị kWh.`,
+            questionType: 'ESSAY',
+            difficulty: 'ADVANCED',
+          });
+        }
+      }
+      continue;
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. MÔN TIẾNG ANH (KHỐI 6, 7, 8, 9 — CÔNG THỨC NGỮ PHÁP RÕ RÀNG)
+    // -----------------------------------------------------------------------
+    if (subj.includes('tiếng anh') || subj.includes('english')) {
+      const enMod = i % 5;
+      if (enMod === 0) {
+        const subjectsPool = [
+          {
+            sub: 'Nam',
+            verbBase: 'go',
+            verbS: 'goes',
+            verbIng: 'is going',
+            verbPast: 'went',
+            obj: 'to school by bike every morning',
+          },
+          {
+            sub: 'Lan',
+            verbBase: 'study',
+            verbS: 'studies',
+            verbIng: 'is studying',
+            verbPast: 'studied',
+            obj: 'English every evening',
+          },
+          {
+            sub: 'My father',
+            verbBase: 'watch',
+            verbS: 'watches',
+            verbIng: 'is watching',
+            verbPast: 'watched',
+            obj: 'the news every night',
+          },
+        ];
+        const pick = subjectsPool[i % subjectsPool.length];
+        results.push({
+          content: `[Mức 1: Nhận biết - Dễ] [Trắc nghiệm - Tiếng Anh ${grade}] Choose the correct answer (Present Simple): "${pick.sub} usually ______ ${pick.obj}."`,
+          options: shuffleArray([
+            pick.verbS,
+            pick.verbBase,
+            pick.verbIng,
+            pick.verbPast,
+          ]),
+          correctOption: pick.verbS,
+          explanation: `Cấu trúc: S + V(s/es) với chủ ngữ số ít (He/She/It/Danh từ số ít) ở thì Hiện tại đơn (Present Simple). Bước 1: Nhận diện dấu hiệu "usually" và "every..." chỉ thói quen lặp lại → dùng thì Hiện tại đơn. Bước 2: Chủ ngữ "${pick.sub}" là ngôi thứ 3 số ít nên động từ "${pick.verbBase}" phải thêm -s/-es thành "${pick.verbS}". Lưu ý: Chỉ dùng dạng nguyên thể "${pick.verbBase}" với I/You/We/They.`,
+          questionType: 'MULTIPLE_CHOICE',
+          difficulty: 'EASY',
+        });
+      } else if (enMod === 1) {
+        const pastPool = [
+          {
+            sub: 'We',
+            verb: 'visit',
+            past: 'visited',
+            cont: 'are visiting',
+            fut: 'will visit',
+            tail: 'Ha Long Bay last summer',
+          },
+          {
+            sub: 'She',
+            verb: 'buy',
+            past: 'bought',
+            cont: 'is buying',
+            fut: 'will buy',
+            tail: 'a new dictionary yesterday',
+          },
+          {
+            sub: 'They',
+            verb: 'play',
+            past: 'played',
+            cont: 'are playing',
+            fut: 'will play',
+            tail: 'badminton two days ago',
+          },
+        ];
+        const pick = pastPool[i % pastPool.length];
+        results.push({
+          content: `[Mức 2: Thông hiểu - Trung bình] [Trắc nghiệm - Tiếng Anh ${grade}] Choose the correct verb form (Past Simple): "${pick.sub} ______ ${pick.tail}."`,
+          options: shuffleArray([pick.past, pick.verb, pick.cont, pick.fut]),
+          correctOption: pick.past,
+          explanation: `Cấu trúc: S + V₂/ed (Thì Quá khứ đơn - Past Simple). Bước 1: Dấu hiệu thời gian quá khứ ("last summer / yesterday / ... ago") cho biết hành động đã kết thúc trong quá khứ. Bước 2: Chia động từ "${pick.verb}" sang dạng V₂/ed là "${pick.past}". Lưu ý: Ghi nhớ bảng động từ bất quy tắc (ví dụ buy → bought) để tránh thêm -ed sai.`,
+          questionType: 'MULTIPLE_CHOICE',
+          difficulty: 'MEDIUM',
+        });
+      } else if (enMod === 2) {
+        const compPool = [
+          {
+            s1: 'Life in the countryside',
+            s2: 'life in the city',
+            adj: 'peaceful',
+            ans: 'more peaceful than',
+            w1: 'peacefuler than',
+            w2: 'most peaceful than',
+            w3: 'as peaceful than',
+          },
+          {
+            s1: 'This river',
+            s2: 'that river',
+            adj: 'long',
+            ans: 'longer than',
+            w1: 'more long than',
+            w2: 'longest than',
+            w3: 'the longer',
+          },
+        ];
+        const pick = compPool[i % compPool.length];
+        results.push({
+          content: `[Mức 2: Thông hiểu - Trung bình] [Trắc nghiệm - Tiếng Anh ${grade}] Choose the correct comparative form: "${pick.s1} is ______ ${pick.s2}." (${pick.adj})`,
+          options: shuffleArray([pick.ans, pick.w1, pick.w2, pick.w3]),
+          correctOption: pick.ans,
+          explanation: `Cấu trúc: So sánh hơn: Tính từ ngắn: S₁ + be + adj-er + than + S₂ | Tính từ dài (≥ 2 âm tiết): S₁ + be + more + adj + than + S₂. Bước 1: Xác định tính từ "${pick.adj}" là tính từ ${pick.adj === 'long' ? 'ngắn (1 âm tiết)' : 'dài (2 âm tiết trở lên)'}. Bước 2: Áp dụng đúng công thức so sánh hơn → "${pick.ans}". Lưu ý: Không bao giờ dùng đồng thời cả "more" và đuôi "-er".`,
+          questionType: 'MULTIPLE_CHOICE',
+          difficulty: 'MEDIUM',
+        });
+      } else if (enMod === 3) {
+        const condPool = [
+          {
+            clause: 'If we plant more trees',
+            sub: 'the air',
+            ans: 'will be',
+            w1: 'was',
+            w2: 'is being',
+            w3: 'would be',
+            tail: 'fresher and cleaner',
+          },
+          {
+            clause: 'If she studies hard',
+            sub: 'she',
+            ans: 'will pass',
+            w1: 'passed',
+            w2: 'passes',
+            w3: 'would pass',
+            tail: 'the final exam easily',
+          },
+        ];
+        const pick = condPool[i % condPool.length];
+        results.push({
+          content: `[Mức 3: Vận dụng - Khá] [Trắc nghiệm - Tiếng Anh ${grade}] Complete the First Conditional sentence: "${pick.clause}, ${pick.sub} ______ ${pick.tail}."`,
+          options: shuffleArray([pick.ans, pick.w1, pick.w2, pick.w3]),
+          correctOption: pick.ans,
+          explanation: `Cấu trúc: Câu điều kiện loại 1 (First Conditional): If + S + V(Hiện tại đơn), S + will/can/may + V₀. Bước 1: Mệnh đề If ("${pick.clause}") đang chia ở thì Hiện tại đơn → đây là câu điều kiện loại 1 diễn tả khả năng có thật ở tương lai. Bước 2: Mệnh đề chính bắt buộc dùng "will + V₀" nên đáp án đúng là "${pick.ans}". Lưu ý: Không dùng "would" (thuộc điều kiện loại 2) khi mệnh đề If ở hiện tại đơn.`,
+          questionType: 'MULTIPLE_CHOICE',
+          difficulty: 'HARD',
+        });
+      } else {
+        const passive = grade >= 8;
+        if (passive) {
+          results.push({
+            content: `[Mức 4: Vận dụng cao - Khó] [Tự luận - Tiếng Anh ${grade}] Viết lại câu sau sang thể Bị động (Passive Voice): "Students clean the classroom every day."`,
+            options: [],
+            correctOption: 'The classroom is cleaned by students every day.',
+            explanation: `Cấu trúc: Câu bị động thì Hiện tại đơn: S(mới) + am/is/are + V₃/ed (+ by O). Bước 1: Đưa tân ngữ "The classroom" lên làm chủ ngữ mới (số ít → dùng "is"). Bước 2: Chuyển động từ "clean" sang phân từ II (V₃/ed) là "cleaned". Bước 3: Ghép tác nhân "by students" và trạng từ thời gian "every day" ở cuối → "The classroom is cleaned by students every day." Lưu ý: Trạng từ thời gian luôn đặt sau "by + O".`,
+            questionType: 'ESSAY',
+            difficulty: 'ADVANCED',
+          });
+        } else {
+          results.push({
+            content: `[Mức 4: Vận dụng cao - Khó] [Tự luận - Tiếng Anh ${grade}] Chia động từ trong ngoặc ở thì Hiện tại tiếp diễn (Present Continuous): "Look! The children (play) ______ in the school yard right now." (chỉ ghi cụm động từ đã chia)`,
+            options: [],
+            correctOption: 'are playing',
+            explanation: `Cấu trúc: Thì Hiện tại tiếp diễn (Present Continuous): S + am/is/are + V-ing. Bước 1: Dấu hiệu "Look!" và "right now" cho biết hành động đang diễn ra ngay lúc nói. Bước 2: Chủ ngữ "The children" là danh từ số nhiều → dùng trợ động từ "are" + "playing" → "are playing". Lưu ý: "children" là dạng số nhiều bất quy tắc của "child", không dùng "is".`,
             questionType: 'ESSAY',
             difficulty: 'ADVANCED',
           });
@@ -1391,10 +1558,528 @@ export function buildRandomizedFullExamQuestions(params: {
   return combined.slice(0, totalTarget);
 }
 
+export interface StructuredCorrectionFeedback {
+  isCorrect: boolean;
+  questionType: 'MULTIPLE_CHOICE' | 'ESSAY';
+  errorAnalysis: string | null;
+  correction: string | null;
+  formulas: string[];
+  correctionSteps: string[];
+  rememberTip: string | null;
+}
+
+const FORMULA_CATALOG: Array<{
+  pattern: RegExp;
+  formula: string;
+  tip?: string;
+}> = [
+  // --- TOÁN HỌC ---
+  {
+    pattern: /nhân hai lũy thừa cùng cơ số|a\^m\s*\.\s*a\^n/i,
+    formula: 'aᵐ · aⁿ = aᵐ⁺ⁿ (giữ nguyên cơ số, cộng hai số mũ)',
+    tip: 'Nhân hai lũy thừa cùng cơ số thì CỘNG số mũ (không nhân số mũ, không cộng cơ số).',
+  },
+  {
+    pattern: /chia hai lũy thừa cùng cơ số|a\^m\s*:\s*a\^n/i,
+    formula: 'aᵐ : aⁿ = aᵐ⁻ⁿ (a ≠ 0, m ≥ n)  |  Quy ước: a⁰ = 1',
+    tip: 'Chia hai lũy thừa cùng cơ số thì TRỪ số mũ; mọi số khác 0 mũ 0 đều bằng 1.',
+  },
+  {
+    pattern: /202\d\^0|a\^0\s*=\s*1|thứ tự thực hiện phép tính/i,
+    formula: 'Thứ tự: Lũy thừa → Nhân, chia → Cộng, trừ  |  a⁰ = 1 (a ≠ 0)',
+    tip: 'Luôn tính lũy thừa trước, rồi nhân chia, cuối cùng mới cộng trừ.',
+  },
+  {
+    pattern: /ưcln.*bcnn|bcnn.*ưcln/i,
+    formula: 'BCNN(a, b) = (a · b) / ƯCLN(a, b)',
+    tip: 'ƯCLN là ước lớn nhất (nhỏ hơn hoặc bằng hai số), còn BCNN là bội nhỏ nhất (lớn hơn hoặc bằng hai số) — tránh đảo ngược hai giá trị.',
+  },
+  {
+    pattern: /hai số nguyên âm|nhân.*số nguyên|cùng dấu/i,
+    formula: '(−a) · (−b) = +(a · b)  |  (−a) · (+b) = −(a · b)',
+    tip: 'Nhân hai số nguyên CÙNG DẤU luôn cho kết quả DƯƠNG (+), KHÁC DẤU cho kết quả ÂM (−).',
+  },
+  {
+    pattern: /diện tích.*hình thoi|hình thoi.*đường chéo/i,
+    formula: 'S_hình_thoi = (d₁ · d₂) / 2',
+    tip: 'Nhớ CHIA CHO 2 sau khi lấy tích hai đường chéo (d₁ · d₂) và đảm bảo cùng đơn vị đo.',
+  },
+  {
+    pattern: /diện tích.*hình thang|hình thang cân/i,
+    formula: 'S_hình_thang = (a + b) · h / 2',
+    tip: 'Cộng hai đáy trước, nhân chiều cao rồi chia cho 2.',
+  },
+  {
+    pattern: /khử liên tiếp|1\/\[k\(k\+1\)\]|1\/\(1\.2\)\s*\+\s*1\/\(2\.3\)/i,
+    formula: '1 / [k · (k + 1)] = 1/k − 1/(k + 1)',
+    tip: 'Tách từng phân số thành hiệu hai phân số liên tiếp để triệt tiêu các số hạng ở giữa, chỉ còn số đầu trừ số cuối.',
+  },
+  {
+    pattern: /căn bậc hai số học/i,
+    formula: '√a = x ⇔ x ≥ 0 và x² = a',
+    tip: 'Căn bậc hai số học của số dương luôn là số KHÔNG ÂM (không lấy dấu âm hay ±).',
+  },
+  {
+    pattern: /tổng ba góc.*tam giác|góc a.*góc b.*góc c/i,
+    formula: '∠A + ∠B + ∠C = 180°',
+    tip: 'Lấy 180° trừ đi tổng hai góc đã biết để tìm góc còn lại.',
+  },
+  {
+    pattern: /dãy tỉ số bằng nhau/i,
+    formula: 'x / a = y / b = (x + y) / (a + b) = k  ⇒  x = k · a, y = k · b',
+    tip: 'Tìm hệ số tỉ lệ k trước, sau đó nhân k lần lượt với mẫu của x và mẫu của y.',
+  },
+  {
+    pattern: /\|a\|\s*\+\s*\|b\||giá trị nhỏ nhất.*\|x\s*-/i,
+    formula: '|A| + |B| ≥ |A + B|  (dấu "=" xảy ra khi A · B ≥ 0)',
+    tip: 'Đổi dấu bên trong một trị tuyệt đối (|x − b| = |b − x|) để triệt tiêu biến x khi cộng lại.',
+  },
+  {
+    pattern: /hằng đẳng thức.*hiệu|\(a\s*-\s*b\)[²2]|\(x\s*-\s*\d+\)[²2]/i,
+    formula: '(A − B)² = A² − 2AB + B²',
+    tip: 'Đừng quên hạng tử giữa −2AB và dấu cộng trước +B².',
+  },
+  {
+    pattern: /hằng đẳng thức.*tổng|\(a\s*\+\s*b\)[²2]/i,
+    formula: '(A + B)² = A² + 2AB + B²',
+    tip: 'Khai triển đầy đủ 3 hạng tử, chú ý hệ số 2 ở giữa (2AB).',
+  },
+  {
+    pattern: /đường trung bình.*tam giác/i,
+    formula: 'MN ∥ BC  và  MN = BC / 2',
+    tip: 'Đường trung bình nối trung điểm hai cạnh bằng MỘT NỬA cạnh đáy tương ứng.',
+  },
+  {
+    pattern: /nghiệm của đa thức|phương trình bậc nhất một ẩn/i,
+    formula: 'a · x + b = 0 (a ≠ 0)  ⇔  x = −b / a',
+    tip: 'Chuyển vế nhớ đổi dấu, sau đó chia cả hai vế cho hệ số của x.',
+  },
+  {
+    pattern: /tách hạng tử|phương trình tích/i,
+    formula: '(x − x₁)(x − x₂) = 0  ⇔  x = x₁ hoặc x = x₂',
+    tip: 'Đổi dấu đúng khi giải từng nhân tử x − x₁ = 0 ⇒ x = x₁.',
+  },
+  {
+    pattern: /điều kiện xác định.*căn|√\(/i,
+    formula: '√A xác định  ⇔  A ≥ 0',
+    tip: 'Biểu thức dưới dấu căn bậc hai chỉ cần KHÔNG ÂM (≥ 0), không phải > 0 (trừ khi nằm ở mẫu số).',
+  },
+  {
+    pattern: /góc nội tiếp.*cung bị chắn/i,
+    formula: 'Số đo góc nội tiếp = (1/2) · Số đo cung bị chắn',
+    tip: 'Góc ở tâm bằng số đo cung bị chắn, còn góc nội tiếp chỉ bằng MỘT NỬA số đo cung bị chắn.',
+  },
+  {
+    pattern: /viète|vi-ét|x1²\s*\+\s*x2²/i,
+    formula:
+      'S = x₁ + x₂ = −b / a  |  P = x₁ · x₂ = c / a  |  x₁² + x₂² = S² − 2P',
+    tip: 'Nhớ trừ đi 2P trong công thức x₁² + x₂² = (x₁ + x₂)² − 2x₁x₂ và kiểm tra dấu của −b/a.',
+  },
+  {
+    pattern: /phương tích|tiếp tuyến mt.*cát tuyến/i,
+    formula: 'MT² = MA · MB  ⇒  MT = √(MA · MB)',
+    tip: 'Sau khi tính MA · MB phải lấy căn bậc hai để ra độ dài đoạn MT.',
+  },
+  // --- VẬT LÍ ---
+  {
+    pattern: /trọng lượng.*khối lượng|p\s*=\s*10\s*[.×*]\s*m/i,
+    formula: 'P = 10 · m  (m: kg, P: N)',
+    tip: 'Đổi khối lượng sang kg trước khi nhân với 10 để ra trọng lượng đơn vị Newton (N).',
+  },
+  {
+    pattern: /tốc độ.*quãng đường|v\s*=\s*s\s*\/\s*t/i,
+    formula: 'v = s / t  ⇒  s = v · t,  t = s / v',
+    tip: 'Kiểm tra đồng bộ đơn vị (km và giờ → km/h; m và giây → m/s).',
+  },
+  {
+    pattern: /áp suất.*áp lực|p\s*=\s*f\s*\/\s*s/i,
+    formula: 'p = F / S  (F: N, S: m², p: Pa)',
+    tip: 'Diện tích mặt bị ép S phải đổi về m² trước khi chia để ra đơn vị Pascal (Pa).',
+  },
+  {
+    pattern: /p_max|cực trị công suất|công suất tiêu thụ cực đại/i,
+    formula: 'Khi Rₓ = R₀ thì P_max = U² / (4 · R₀)',
+    tip: 'Chú ý hệ số 4 ở mẫu số và bình phương hiệu điện thế U².',
+  },
+  {
+    pattern: /định luật ôm|cường độ dòng điện.*điện trở/i,
+    formula: 'I = U / R  ⇒  U = I · R,  R = U / I',
+    tip: 'Hiệu điện thế U (V), cường độ dòng điện I (A), điện trở R (Ω).',
+  },
+  // --- HÓA HỌC ---
+  {
+    pattern: /tổng số hạt cơ bản|proton.*neutron.*electron/i,
+    formula: 'E = P  ⇒  Tổng số hạt S = P + E + N = 2P + N',
+    tip: 'Nguyên tử trung hòa điện nên số electron E luôn bằng số proton P (đừng quên cộng cả E).',
+  },
+  {
+    pattern: /nồng độ phần trăm|c%/i,
+    formula: 'm_dd = m_ct + m_dm  |  C% = (m_ct / m_dd) × 100%',
+    tip: 'Mẫu số là khối lượng DUNG DỊCH (m_ct + m_nước), không phải khối lượng nước.',
+  },
+  {
+    pattern: /nồng độ mol|c_m/i,
+    formula: 'C_M = n / V_dd  (n: mol, V_dd: lít)',
+    tip: 'Đổi thể tích dung dịch từ mL sang lít (chia 1000) trước khi tính C_M.',
+  },
+  // --- SINH HỌC ---
+  {
+    pattern: /nguyên phân|phân chia.*tế bào|2\^k/i,
+    formula: 'N = a · 2ᵏ  (a: số tế bào ban đầu, k: số lần nguyên phân)',
+    tip: 'Tăng theo lũy thừa cơ số 2 (2ᵏ), không phải nhân tuyến tính (2 · k).',
+  },
+  {
+    pattern: /liên kết hydrogen|adenine.*guanine|h\s*=\s*2a\s*\+\s*3g/i,
+    formula: 'Nguyên tắc bổ sung: A = T, G = C  |  H = 2A + 3G',
+    tip: 'Cặp A–T có 2 liên kết Hydrogen, cặp G–C có 3 liên kết Hydrogen.',
+  },
+  // --- CÔNG NGHỆ ---
+  {
+    pattern: /truyền động ăn khớp|bánh dẫn.*bánh bị dẫn|n1\s*\.\s*z1/i,
+    formula: 'n₁ · Z₁ = n₂ · Z₂  ⇒  n₂ = (n₁ · Z₁) / Z₂',
+    tip: 'Tốc độ quay tỉ lệ NGHỊCH với số răng: bánh có ít răng hơn sẽ quay nhanh hơn.',
+  },
+  {
+    pattern: /điện năng tiêu thụ|số điện kwh|công suất định mức.*giờ mỗi ngày/i,
+    formula: 'A = P · t  (P đổi sang kW: 1 kW = 1000 W; t tính theo giờ)',
+    tip: 'Luôn đổi công suất từ W sang kW (chia 1000) rồi nhân tổng số giờ sử dụng.',
+  },
+  // --- TIN HỌC ---
+  {
+    pattern: /tìm kiếm nhị phân|log2/i,
+    formula: 'Số bước tối đa = ⌊log₂(N)⌋ + 1  (với N = 2ᵏ ⇒ k + 1 bước)',
+    tip: 'Mỗi bước chia đôi danh sách nên độ phức tạp là log₂(N), chỉ áp dụng khi danh sách đã sắp xếp.',
+  },
+  {
+    pattern: /hệ thập phân.*nhị phân|chuyển đổi.*nhị phân/i,
+    formula:
+      'Chia liên tiếp cho 2 → ghép các số dư theo chiều TỪ DƯỚI LÊN TRÊN',
+    tip: 'Viết ngược các số dư từ phép chia cuối lên phép chia đầu tiên.',
+  },
+  {
+    pattern: /byte.*bit|1 byte/i,
+    formula: '1 Byte = 8 bit  |  1 KB = 1024 Byte  |  1 MB = 1024 KB',
+    tip: 'Ghi nhớ mốc 1 Byte = 8 bit và các bội số nhị phân gấp nhau 1024 lần.',
+  },
+  // --- ĐỊA LÍ ---
+  {
+    pattern: /lên cao 100 m.*giảm 0,6|nhiệt độ.*độ cao/i,
+    formula: 'Δt = (h / 100) × 0,6°C  ⇒  t_cao = t_chân_núi − Δt',
+    tip: 'Càng lên cao nhiệt độ càng GIẢM (lấy nhiệt độ chân núi TRỪ đi Δt).',
+  },
+  {
+    pattern: /múi giờ|gmt\+7|luân đôn/i,
+    formula: 'T_Đông = T_GMT + số múi giờ  |  Hà Nội (GMT+7) = T_Luân_Đôn + 7h',
+    tip: 'Nơi nằm ở phía Đông có giờ sớm/nhanh hơn (cộng thêm chênh lệch múi giờ).',
+  },
+  {
+    pattern: /mật độ dân số/i,
+    formula: 'Mật độ dân số = Số dân / Diện tích  (người/km²)',
+    tip: 'Lấy Số dân chia cho Diện tích tự nhiên (không làm ngược lại).',
+  },
+  // --- TIẾNG ANH ---
+  {
+    pattern:
+      /present simple|hiện tại đơn|usually|every morning|every evening|every night/i,
+    formula: 'Hiện tại đơn: S + V(s/es)  |  Phủ định: S + do/does + not + V₀',
+    tip: 'Chủ ngữ số ít (He/She/It/Tên riêng) thêm -s/-es; I/You/We/They giữ nguyên động từ.',
+  },
+  {
+    pattern: /present continuous|hiện tại tiếp diễn|right now|at the moment/i,
+    formula: 'Hiện tại tiếp diễn: S + am / is / are + V-ing',
+    tip: 'Xác định đúng chủ ngữ số ít/nhiều để chọn am/is/are, rồi thêm đuôi -ing.',
+  },
+  {
+    pattern: /past simple|quá khứ đơn|yesterday|last summer|ago/i,
+    formula: "Quá khứ đơn: S + V₂/ed  |  Phủ định: S + didn't + V₀",
+    tip: 'Gạch chân dấu hiệu quá khứ (yesterday, last..., ... ago) và kiểm tra động từ bất quy tắc.',
+  },
+  {
+    pattern: /first conditional|điều kiện loại 1/i,
+    formula: 'Điều kiện loại 1: If + S + V(Hiện tại đơn), S + will / can + V₀',
+    tip: 'Mệnh đề If chia Hiện tại đơn, mệnh đề chính dùng will/can + V₀ (không dùng would).',
+  },
+  {
+    pattern: /second conditional|điều kiện loại 2/i,
+    formula: 'Điều kiện loại 2: If + S + V₂/ed (were), S + would / could + V₀',
+    tip: 'Diễn tả giả định không có thật ở hiện tại; động từ to be luôn dùng "were" cho mọi ngôi.',
+  },
+  {
+    pattern: /comparative|so sánh hơn/i,
+    formula: 'So sánh hơn: Ngắn: adj-er + than  |  Dài: more + adj + than',
+    tip: 'Không kết hợp cả "more" và đuôi "-er" trong cùng một tính từ.',
+  },
+  {
+    pattern: /superlative|so sánh nhất/i,
+    formula: 'So sánh nhất: Ngắn: the + adj-est  |  Dài: the most + adj',
+    tip: 'Luôn có mạo từ "the" đứng trước tính từ so sánh nhất.',
+  },
+  {
+    pattern: /passive voice|bị động/i,
+    formula: 'Câu bị động: S(mới) + be (theo thì) + V₃/ed (+ by O)',
+    tip: 'Chia đúng thì cho động từ "be" theo chủ ngữ mới, rồi đổi động từ chính về V₃/ed.',
+  },
+  {
+    pattern: /reported speech|câu tường thuật/i,
+    formula: 'Câu tường thuật: S + said/told + (that) + S + V(lùi 1 thì)',
+    tip: 'Nhớ thực hiện đủ 3 bước: đổi đại từ, lùi thì động từ và đổi trạng từ thời gian/nơi chốn.',
+  },
+  {
+    pattern: /present perfect|hiện tại hoàn thành/i,
+    formula:
+      'Hiện tại hoàn thành: S + have / has + V₃/ed  (since / for / already / yet)',
+    tip: 'Dùng "since" + mốc thời gian, "for" + khoảng thời gian.',
+  },
+];
+
+function beautifyFormulaText(raw: string): string {
+  return (raw || '')
+    .replace(/<=>/g, '⇔')
+    .replace(/=>/g, '⇒')
+    .replace(/->/g, '→')
+    .replace(/>=/g, '≥')
+    .replace(/<=/g, '≤')
+    .replace(/!=/g, '≠')
+    .replace(/\b([nZxRdF])1\b/g, '$1₁')
+    .replace(/\b([nZxRdF])2\b/g, '$1₂')
+    .replace(/\b([nZxRdF])0\b/g, '$1₀')
+    .replace(/\bV0\b/g, 'V₀')
+    .replace(/\bV2\b/g, 'V₂')
+    .replace(/\bV3\b/g, 'V₃')
+    .replace(/\bH2O\b/g, 'H₂O')
+    .replace(/\bCO2\b/g, 'CO₂')
+    .replace(/\bO2\b/g, 'O₂')
+    .replace(/\bS1\b/g, 'S₁')
+    .replace(/\bS2\b/g, 'S₂')
+    .replace(/\^2\b/g, '²')
+    .replace(/\^3\b/g, '³')
+    .replace(/\^0\b/g, '⁰')
+    .replace(/\^k\b/g, 'ᵏ')
+    .replace(/\^m\b/g, 'ᵐ')
+    .replace(/\^n\b/g, 'ⁿ')
+    .replace(/\^\(m\+n\)/g, 'ᵐ⁺ⁿ')
+    .replace(/\^\(m-n\)/g, 'ᵐ⁻ⁿ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractFormulasAndRules(params: {
+  questionContent: string;
+  explanation?: string | null;
+  correctOption?: string | null;
+}): { formulas: string[]; catalogTip: string | null } {
+  const combined = `${params.questionContent || ''}\n${params.explanation || ''}\n${params.correctOption || ''}`;
+  const formulas: string[] = [];
+  let catalogTip: string | null = null;
+
+  const pushUnique = (f: string) => {
+    const clean = beautifyFormulaText(
+      f.replace(/^[•\-*\s]+/, '').replace(/[.;,\s]+$/, ''),
+    );
+    if (clean.length < 4 || clean.length > 160) return;
+    const normKey = normalizeVietnameseText(clean).replace(/\s+/g, '');
+    const exists = formulas.some(
+      (x) => normalizeVietnameseText(x).replace(/\s+/g, '') === normKey,
+    );
+    if (!exists) formulas.push(clean);
+  };
+
+  // 1. Trích xuất công thức / cấu trúc được ghi rõ trong explanation
+  const exp = (params.explanation || '').trim();
+  if (exp) {
+    const explicitRegex =
+      /(?:Công thức(?:\s+áp dụng)?|Cấu trúc(?:\s+áp dụng|\s+ngữ pháp)?|Quy tắc(?:\s+áp dụng)?)\s*:\s*([^\n]+?)(?=(?:\.\s+(?:Bước|Ta có|Thay|Áp dụng|Khi|Vì|Do|Vậy|Lưu ý|Mẹo)|\n|$))/gi;
+    let match: RegExpExecArray | null;
+    while ((match = explicitRegex.exec(exp)) !== null) {
+      if (match[1]) pushUnique(match[1]);
+    }
+  }
+
+  // 2. Tra cứu trong danh mục công thức đa môn (chỉ thêm công thức nếu explanation chưa ghi rõ; luôn lấy catalogTip dự phòng)
+  const hadExplicitFormula = formulas.length > 0;
+  for (const entry of FORMULA_CATALOG) {
+    if (entry.pattern.test(combined)) {
+      if (!hadExplicitFormula) {
+        pushUnique(entry.formula);
+      }
+      if (!catalogTip && entry.tip) catalogTip = entry.tip;
+    }
+  }
+
+  // 3. Nếu chưa khớp danh mục nhưng explanation chứa biểu thức đẳng thức (ví dụ "X = A · B / C")
+  if (formulas.length === 0 && exp) {
+    const eqMatches = exp.match(
+      /\b[A-Za-zÀ-ỹ][A-Za-z0-9_₀₁₂₃]*\s*=\s*[^.;,\n]{3,60}/g,
+    );
+    if (eqMatches) {
+      for (const candidate of eqMatches.slice(0, 2)) {
+        if (/[+\-×*/÷·^²³√()]/.test(candidate)) {
+          pushUnique(candidate);
+        }
+      }
+    }
+  }
+
+  return { formulas: formulas.slice(0, 3), catalogTip };
+}
+
+export function extractCorrectionSteps(params: {
+  explanation?: string | null;
+  correctOption: string;
+  isEssay: boolean;
+}): { steps: string[]; explicitTip: string | null } {
+  let raw = (params.explanation || '').trim();
+  let explicitTip: string | null = null;
+
+  // Tách riêng phần "Lưu ý: ..." / "Mẹo nhớ: ..." nếu có
+  const tipMatch = raw.match(
+    /(?:^|\n|\.\s+)(?:Lưu ý|Mẹo ghi nhớ|Mẹo nhớ|Chú ý)\s*:\s*([^\n]+)$/i,
+  );
+  if (tipMatch && tipMatch[1]) {
+    explicitTip = tipMatch[1].trim();
+    raw = raw.slice(0, tipMatch.index).trim();
+  }
+
+  // Loại bỏ tiền tố bị lặp như "Đáp án / Lời giải chuẩn: ..." hoặc "Sửa lại cho đúng: ..."
+  raw = raw
+    .replace(
+      /^(?:Đáp án\s*\/\s*Lời giải chuẩn|Đáp án chuẩn|Sửa lại cho đúng|Hướng dẫn sửa(?: lại bài giải)?)\s*:\s*[^.\n]+\.\s*/i,
+      '',
+    )
+    .replace(
+      /^(?:Công thức(?:\s+áp dụng)?|Cấu trúc(?:\s+áp dụng|\s+ngữ pháp)?)\s*:\s*[^\n]+?(?:\.\s+(?=Bước\s*\d)|\n)/i,
+      '',
+    )
+    .trim();
+
+  const steps: string[] = [];
+
+  if (raw) {
+    // Ưu tiên tách theo các mốc "Bước 1", "Bước 2", "Bước 3"
+    const stepSplit = raw.split(/(?=Bước\s*\d+\s*[:.(])/i).map((s) => s.trim());
+    if (stepSplit.length >= 2) {
+      for (const part of stepSplit) {
+        const cleaned = part
+          .replace(/^Bước\s*\d+\s*(?:\([^)]+\))?\s*[:.-]?\s*/i, (m) => {
+            const labelMatch = m.match(/\(([^)]+)\)/);
+            return labelMatch ? `${labelMatch[1]}: ` : '';
+          })
+          .trim();
+        if (cleaned.length >= 4) steps.push(beautifyFormulaText(cleaned));
+      }
+    } else if (raw.includes('\n')) {
+      for (const line of raw.split('\n')) {
+        const cleaned = line
+          .replace(/^[-•*\d.)]+\s*/, '')
+          .replace(/^Bước\s*\d+\s*[:.-]?\s*/i, '')
+          .trim();
+        if (cleaned.length >= 4) steps.push(beautifyFormulaText(cleaned));
+      }
+    } else {
+      // Chuyển dấu nhân viết bằng " . " thành " · " trước khi tách câu để không cắt nhầm công thức như "n1 . Z1 = n2 . Z2"
+      const safeRaw = raw.replace(
+        /([a-zA-Z0-9₀₁₂₃²³)])\s+\.\s+([a-zA-Z0-9₀₁₂₃²³(])/g,
+        '$1 · $2',
+      );
+      // Tách câu rõ ràng theo dấu chấm kết thúc câu (không cắt nhầm số thập phân 0.6 hay phép nhân ·)
+      const sentences = safeRaw
+        .split(/(?<=[.!?])\s+(?=[A-ZÀ-Ỹ0-9Δ√(|])/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 4);
+      for (const s of sentences) {
+        steps.push(beautifyFormulaText(s));
+      }
+    }
+  }
+
+  const cleanCorrect = beautifyFormulaText(params.correctOption);
+  if (steps.length === 0) {
+    steps.push(
+      params.isEssay
+        ? `Trình bày lại theo đáp án chuẩn: ${cleanCorrect}`
+        : `Đối chiếu dữ kiện đề bài và áp dụng đúng quy tắc kiến thức đã học để chọn "${cleanCorrect}".`,
+    );
+  } else {
+    const lastNorm = normalizeVietnameseText(steps[steps.length - 1]);
+    const ansNorm = normalizeVietnameseText(cleanCorrect);
+    if (
+      ansNorm.length > 0 &&
+      ansNorm.length <= 60 &&
+      !lastNorm.includes(ansNorm)
+    ) {
+      steps.push(
+        params.isEssay
+          ? `Kết luận đáp án chuẩn: ${cleanCorrect}.`
+          : `Kết luận: Chọn phương án "${cleanCorrect}".`,
+      );
+    }
+  }
+
+  return { steps, explicitTip };
+}
+
+function parseLeadingNumber(text: string): number | null {
+  const cleaned = (text || '').trim().replace(/,/g, '.');
+  const m = cleaned.match(/^([+-]?\d+(?:\.\d+)?)(?:\s*[a-zA-ZÀ-ỹ%°²³/]+)?$/);
+  if (!m) return null;
+  const val = Number(m[1]);
+  return Number.isFinite(val) ? val : null;
+}
+
+function diagnoseSpecificMistake(params: {
+  trimmedUser: string;
+  trimmedCorrect: string;
+  questionContent: string;
+  isEssay: boolean;
+}): string {
+  const { trimmedUser, trimmedCorrect, questionContent, isEssay } = params;
+  const uNum = parseLeadingNumber(trimmedUser);
+  const cNum = parseLeadingNumber(trimmedCorrect);
+
+  if (uNum !== null && cNum !== null && cNum !== 0) {
+    if (uNum === -cNum) {
+      return `Em đã ra đúng giá trị nhưng nhầm dấu (+/−): bài làm của em là "${trimmedUser}" trong khi đáp án đúng phải là "${trimmedCorrect}".`;
+    }
+    if (Math.abs(uNum - cNum * 2) < 1e-6) {
+      return `Em chọn/tính ra "${trimmedUser}" — gấp đôi đáp án đúng "${trimmedCorrect}". Rất có thể em đã quên chia cho 2 khi áp dụng công thức.`;
+    }
+    if (Math.abs(uNum * 2 - cNum) < 1e-6) {
+      return `Em chọn/tính ra "${trimmedUser}" — chỉ bằng một nửa đáp án đúng "${trimmedCorrect}". Hãy kiểm tra lại bước nhân hoặc chia hệ số 2 trong công thức.`;
+    }
+    const ratio = Math.abs(uNum / cNum);
+    if (
+      Math.abs(ratio - 10) < 1e-6 ||
+      Math.abs(ratio - 0.1) < 1e-6 ||
+      Math.abs(ratio - 1000) < 1e-6 ||
+      Math.abs(ratio - 0.001) < 1e-6
+    ) {
+      return `Em chọn/tính ra "${trimmedUser}" — lệch bậc 10 hoặc 1000 so với đáp án đúng "${trimmedCorrect}". Lỗi này thường do quên đổi đơn vị (như W → kW, cm → m) hoặc nhầm hệ số 10.`;
+    }
+  }
+
+  if (/ưcln.*bcnn/i.test(trimmedUser) && /ưcln.*bcnn/i.test(trimmedCorrect)) {
+    return `Em chọn "${trimmedUser}" — có thể em đang bị đảo ngược giữa ƯCLN và BCNN (hoặc nhầm công thức tính BCNN).`;
+  }
+
+  if (
+    /tiếng anh|choose the correct|present|past|conditional|comparative|passive/i.test(
+      questionContent,
+    )
+  ) {
+    return `Em đã chọn/điền "${trimmedUser}" — chưa đúng thì, dạng động từ hoặc cấu trúc ngữ pháp phù hợp với chủ ngữ và dấu hiệu nhận biết trong câu.`;
+  }
+
+  if (isEssay) {
+    return `Bài làm tự luận của em ("${trimmedUser}") chưa khớp với kết quả chuẩn (${trimmedCorrect}). Hãy rà soát lại công thức áp dụng, dấu phép tính và đơn vị ở các bước bên dưới.`;
+  }
+
+  return `Em đã chọn phương án "${trimmedUser}", chưa khớp với đáp án đúng "${trimmedCorrect}". Em có thể đang nhầm công thức, điều kiện áp dụng hoặc dữ kiện tính toán của đề bài.`;
+}
+
 /**
  * Chấm điểm câu hỏi (Trắc nghiệm & Tự luận) và:
  * - Nếu ĐÚNG: Chỉ xác nhận đúng (errorAnalysis = null, correction = null).
- * - Nếu SAI: Chỉ rõ lỗi sai của học sinh và hướng dẫn sửa lại chi tiết.
+ * - Nếu SAI: Trả về phân tích lỗi cụ thể + danh sách công thức/cấu trúc + các bước sửa bài rõ ràng + mẹo ghi nhớ.
  */
 export function evaluateAndCorrectQuestion(params: {
   questionContent: string;
@@ -1402,12 +2087,7 @@ export function evaluateAndCorrectQuestion(params: {
   correctOption: string;
   explanation: string | null;
   userAnswer: string | null | undefined;
-}): {
-  isCorrect: boolean;
-  questionType: 'MULTIPLE_CHOICE' | 'ESSAY';
-  errorAnalysis: string | null;
-  correction: string | null;
-} {
+}): StructuredCorrectionFeedback {
   const { questionContent, options, correctOption, explanation, userAnswer } =
     params;
   const isEssay =
@@ -1418,16 +2098,41 @@ export function evaluateAndCorrectQuestion(params: {
   const trimmedUser = (userAnswer || '').trim();
   const trimmedCorrect = (correctOption || '').trim();
 
-  if (!trimmedUser) {
+  const buildWrongResult = (
+    errorAnalysis: string,
+  ): StructuredCorrectionFeedback => {
+    const { formulas, catalogTip } = extractFormulasAndRules({
+      questionContent,
+      explanation,
+      correctOption: trimmedCorrect,
+    });
+    const { steps, explicitTip } = extractCorrectionSteps({
+      explanation,
+      correctOption: trimmedCorrect,
+      isEssay,
+    });
+    const rememberTip = explicitTip || catalogTip || null;
+    const formattedCorrection = steps
+      .map((s, idx) => `Bước ${idx + 1}: ${s}`)
+      .join('\n');
+
     return {
       isCorrect: false,
       questionType: isEssay ? 'ESSAY' : 'MULTIPLE_CHOICE',
-      errorAnalysis: isEssay
+      errorAnalysis,
+      correction: formattedCorrection,
+      formulas,
+      correctionSteps: steps,
+      rememberTip,
+    };
+  };
+
+  if (!trimmedUser) {
+    return buildWrongResult(
+      isEssay
         ? 'Em đã bỏ trống chưa nhập lời giải hoặc đáp số cho câu hỏi tự luận này.'
         : 'Em đã bỏ trống chưa chọn phương án trả lời cho câu hỏi trắc nghiệm này.',
-      correction:
-        `Đáp án / Lời giải chuẩn: ${trimmedCorrect}. ${explanation || ''}`.trim(),
-    };
+    );
   }
 
   if (!isEssay) {
@@ -1439,15 +2144,20 @@ export function evaluateAndCorrectQuestion(params: {
         questionType: 'MULTIPLE_CHOICE',
         errorAnalysis: null,
         correction: null,
+        formulas: [],
+        correctionSteps: [],
+        rememberTip: null,
       };
     }
 
-    return {
-      isCorrect: false,
-      questionType: 'MULTIPLE_CHOICE',
-      errorAnalysis: `Em đã chọn phương án "${trimmedUser}" — đây là phương án nhiễu chưa chính xác (nhầm lẫn về công thức, điều kiện áp dụng hoặc số liệu tính toán so với yêu cầu đề bài).`,
-      correction: `Sửa lại cho đúng: Phương án chính xác phải là "${trimmedCorrect}". Vì: ${explanation || 'Cần áp dụng đúng định nghĩa và công thức trong tài liệu học tập.'}`,
-    };
+    return buildWrongResult(
+      diagnoseSpecificMistake({
+        trimmedUser,
+        trimmedCorrect,
+        questionContent,
+        isEssay: false,
+      }),
+    );
   }
 
   // Chấm câu Tự luận (Essay / Short Answer)
@@ -1457,7 +2167,6 @@ export function evaluateAndCorrectQuestion(params: {
   // 1. Nếu là bài toán tự luận có đáp số cụ thể (ví dụ "14", "3120", "1101")
   const isNumericTarget = /^[+-]?\d+([.,/]\d+)?$/.test(normCorrect);
   if (isNumericTarget) {
-    // Kiểm tra xem trong bài giải của học sinh có chứa đúng con số đáp án hay không
     const escapedNum = normCorrect.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(`(^|[^0-9])${escapedNum}([^0-9]|$)`);
     const matched = normUser === normCorrect || regex.test(normUser);
@@ -1468,15 +2177,20 @@ export function evaluateAndCorrectQuestion(params: {
         questionType: 'ESSAY',
         errorAnalysis: null,
         correction: null,
+        formulas: [],
+        correctionSteps: [],
+        rememberTip: null,
       };
     }
 
-    return {
-      isCorrect: false,
-      questionType: 'ESSAY',
-      errorAnalysis: `Bài làm tự luận của em ("${trimmedUser}") đã tính ra kết quả chưa chính xác so với đáp số chuẩn (${trimmedCorrect}). Em có thể đã nhầm công thức, sai dấu hoặc quên đổi đơn vị ở bước tính toán trung gian.`,
-      correction: `Hướng dẫn sửa lại bài giải: Kết quả đúng phải là ${trimmedCorrect}. Chi tiết các bước: ${explanation || trimmedCorrect}`,
-    };
+    return buildWrongResult(
+      diagnoseSpecificMistake({
+        trimmedUser,
+        trimmedCorrect,
+        questionContent,
+        isEssay: true,
+      }),
+    );
   }
 
   // 2. Nếu là câu tự luận lý thuyết / giải thích (kiểm tra độ phủ từ khóa trọng tâm)
@@ -1498,6 +2212,9 @@ export function evaluateAndCorrectQuestion(params: {
       questionType: 'ESSAY',
       errorAnalysis: null,
       correction: null,
+      formulas: [],
+      correctionSteps: [],
+      rememberTip: null,
     };
   }
 
@@ -1506,10 +2223,7 @@ export function evaluateAndCorrectQuestion(params: {
     .slice(0, 5)
     .join(', ');
 
-  return {
-    isCorrect: false,
-    questionType: 'ESSAY',
-    errorAnalysis: `Câu trả lời tự luận của em ("${trimmedUser}") chưa đầy đủ hoặc lệch trọng tâm (còn thiếu các ý/từ khóa cốt lõi như: ${missingKeywords || 'khái niệm và bản chất trọng tâm'}).`,
-    correction: `Hướng dẫn sửa và bổ sung hoàn chỉnh: ${trimmedCorrect}. ${explanation ? `Giải thích chi tiết: ${explanation}` : ''}`,
-  };
+  return buildWrongResult(
+    `Câu trả lời tự luận của em ("${trimmedUser}") chưa đầy đủ hoặc lệch trọng tâm (còn thiếu các ý/từ khóa cốt lõi như: ${missingKeywords || 'khái niệm và bản chất trọng tâm'}).`,
+  );
 }

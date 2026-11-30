@@ -27,6 +27,8 @@ import {
   buildRandomizedFullExamQuestions,
   calculateDurationFromQuestionCount,
   evaluateAndCorrectQuestion,
+  extractCorrectionSteps,
+  extractFormulasAndRules,
   normalizeVietnameseText,
 } from './quiz-random-generator.helper';
 
@@ -395,9 +397,10 @@ export class QuizService {
       `Bạn là giáo viên bộ môn ${subjectName} lớp ${grade} tại Việt Nam (chương trình GDPT 2018 - Kết nối tri thức).`,
       strictRuleBlock,
       `Dựa vào tài liệu học tập dưới đây, hãy sáng tạo ${batchSize} câu hỏi MỚI hoàn toàn gồm ${mcQuota} câu Trắc nghiệm 4 lựa chọn và ${essayQuota} câu Tự luận ngắn, phân bổ đủ 4 mức độ (Mức 1: Nhận biết - Dễ, Mức 2: Thông hiểu - Trung bình, Mức 3: Vận dụng - Khá, Mức 4: Vận dụng cao - Khó)${topic ? ` tập trung vào "${topic}"` : ''}.`,
+      `YÊU CẦU BẮT BUỘC VỀ GIẢI THÍCH (explanation): Luôn viết bằng tiếng Việt chuẩn, dùng ký hiệu Unicode trực quan (², ³, ₀, ₁, ₂, ×, ·, ÷, √, ≠, ≤, ≥, ⇒, ⇔), KHÔNG dùng LaTeX. Nếu câu hỏi có sử dụng công thức tính toán (Toán, Vật lí, Hóa học, Sinh học, Công nghệ, Tin học, Địa lí) hoặc cấu trúc ngữ pháp (Tiếng Anh), bắt buộc trình bày theo mẫu: "Công thức: ... Bước 1: ... Bước 2: ... Lưu ý: ...".`,
       `Tài liệu tham khảo:\n"""\n${contextSnippet || `Chương trình ${subjectName} lớp ${grade} GDPT 2018`}\n"""`,
-      `Trả về duy nhất mảng JSON thuần túy (tiếng Việt chuẩn, không markdown thừa) theo đúng schema:`,
-      `[{"content": "[Mức 2: Thông hiểu - Trung bình] [Trắc nghiệm] Nội dung câu hỏi...", "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"], "correctOption": "Phương án A", "explanation": "Giải thích chi tiết..."}, {"content": "[Mức 4: Vận dụng cao - Khó] [Tự luận] Câu hỏi tự luận...", "options": [], "correctOption": "Đáp án/Lời giải chuẩn", "explanation": "Hướng dẫn các bước giải..."}]`,
+      `Trả về duy nhất mảng JSON thuần túy (không markdown thừa) theo đúng schema:`,
+      `[{"content": "[Mức 2: Thông hiểu - Trung bình] [Trắc nghiệm] Nội dung câu hỏi...", "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"], "correctOption": "Phương án A", "explanation": "Công thức: ... Bước 1: ... Bước 2: ... Lưu ý: ..."}, {"content": "[Mức 4: Vận dụng cao - Khó] [Tự luận] Câu hỏi tự luận...", "options": [], "correctOption": "Đáp án/Lời giải chuẩn", "explanation": "Công thức: ... Bước 1: ... Bước 2: ... Lưu ý: ..."}]`,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -829,6 +832,9 @@ export class QuizService {
     isCorrect: boolean;
     errorAnalysis: string | null;
     correction: string | null;
+    formulas: string[];
+    correctionSteps: string[];
+    rememberTip: string | null;
   } | null> {
     try {
       const prompt = [
@@ -839,9 +845,9 @@ export class QuizService {
           ? `Hướng dẫn giải chuẩn: ${params.referenceExplanation}`
           : '',
         `Bài làm của học sinh: ${params.studentAnswer}`,
-        `Hãy đánh giá bài làm của học sinh là ĐÚNG hay SAI về mặt kiến thức/kết quả (chấp nhận cách diễn đạt khác nhưng đúng bản chất).`,
-        `CHỈ trả về JSON hợp lệ:`,
-        `{"isCorrect": true/false, "errorAnalysis": "Nếu sai, chỉ rõ học sinh sai ở đâu; nếu đúng để null", "correction": "Nếu sai, hướng dẫn cách sửa và lời giải đúng ngắn gọn; nếu đúng để null"}`,
+        `Hãy đánh giá bài làm của học sinh là ĐÚNG hay SAI về mặt kiến thức/kết quả (chấp nhận cách diễn đạt khác nhưng đúng bản chất). Dùng ký hiệu toán/khoa học Unicode trực quan (², ³, ₁, ₂, ×, ·, √, ≥, ≤, ⇒), KHÔNG dùng LaTeX.`,
+        `CHỈ trả về một đối tượng JSON hợp lệ:`,
+        `{"isCorrect": true/false, "errorAnalysis": "Nếu sai, chỉ rõ cụ thể học sinh sai ở đâu (sai dấu, nhầm công thức, quên đổi đơn vị, thiếu ý nào...); nếu đúng để null", "formulas": ["Công thức hoặc cấu trúc ngữ pháp áp dụng nếu có, không có thì mảng rỗng []"], "correctionSteps": ["Bước 1...", "Bước 2...", "Kết luận..."], "correction": "Tóm tắt lời giải đúng ngắn gọn; nếu đúng để null", "rememberTip": "1 câu mẹo ghi nhớ ngắn gọn để lần sau không sai lại; nếu đúng để null"}`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -851,7 +857,7 @@ export class QuizService {
           {
             role: 'system',
             content:
-              'Bạn là hệ thống chấm bài tự luận công tâm, chính xác cho học sinh Việt Nam. Chỉ trả về một đối tượng JSON hợp lệ bằng tiếng Việt.',
+              'Bạn là hệ thống chấm bài tự luận công tâm, chi tiết và chính xác cho học sinh Việt Nam. Chỉ trả về một đối tượng JSON hợp lệ bằng tiếng Việt, không kèm văn bản thừa.',
           },
           { role: 'user', content: prompt },
         ]),
@@ -873,17 +879,65 @@ export class QuizService {
       const parsed = JSON.parse(jsonMatch[0]);
       if (typeof parsed.isCorrect !== 'boolean') return null;
 
+      if (parsed.isCorrect) {
+        return {
+          isCorrect: true,
+          errorAnalysis: null,
+          correction: null,
+          formulas: [],
+          correctionSteps: [],
+          rememberTip: null,
+        };
+      }
+
+      const rawCorrection =
+        String(parsed.correction || '').trim() ||
+        params.referenceExplanation ||
+        params.referenceAnswer;
+      const aiFormulas: string[] = Array.isArray(parsed.formulas)
+        ? parsed.formulas
+            .map((f: unknown) => String(f || '').trim())
+            .filter(Boolean)
+        : [];
+      const fallbackFormulaInfo = extractFormulasAndRules({
+        questionContent: params.questionContent,
+        explanation: `${params.referenceExplanation || ''}\n${rawCorrection}`,
+        correctOption: params.referenceAnswer,
+      });
+      const formulas =
+        aiFormulas.length > 0 ? aiFormulas : fallbackFormulaInfo.formulas;
+
+      const aiSteps: string[] = Array.isArray(parsed.correctionSteps)
+        ? parsed.correctionSteps
+            .map((s: unknown) => String(s || '').trim())
+            .filter(Boolean)
+        : [];
+      const fallbackSteps = extractCorrectionSteps({
+        explanation: rawCorrection,
+        correctOption: params.referenceAnswer,
+        isEssay: true,
+      });
+      const correctionSteps =
+        aiSteps.length > 0 ? aiSteps : fallbackSteps.steps;
+
+      const rememberTip =
+        String(parsed.rememberTip || '').trim() ||
+        fallbackSteps.explicitTip ||
+        fallbackFormulaInfo.catalogTip ||
+        null;
+
       return {
-        isCorrect: parsed.isCorrect,
-        errorAnalysis: parsed.isCorrect
-          ? null
-          : String(parsed.errorAnalysis || '').trim() ||
-            'Bài làm chưa chính xác so với yêu cầu đề bài.',
-        correction: parsed.isCorrect
-          ? null
-          : String(parsed.correction || '').trim() ||
-            params.referenceExplanation ||
-            params.referenceAnswer,
+        isCorrect: false,
+        errorAnalysis:
+          String(parsed.errorAnalysis || '').trim() ||
+          'Bài làm chưa chính xác so với yêu cầu đề bài.',
+        correction:
+          correctionSteps.length > 0
+            ? correctionSteps.map((s, i) => `Bước ${i + 1}: ${s}`).join('\n')
+            : rawCorrection,
+        formulas,
+        correctionSteps,
+        rememberTip,
       };
     } catch {
       return null;
@@ -975,6 +1029,8 @@ export class QuizService {
           attemptId: existingAttempt.id,
           quizId: quiz.id,
           quizTitle: quiz.title,
+          subjectId: quiz.subjectId || null,
+          subjectName: quiz.subject?.name || 'Tổng hợp',
           score: storedCorrect,
           normalizedScore: existingAttempt.score,
           totalQuestions: existingAttempt.totalQuestions,
@@ -1033,6 +1089,9 @@ export class QuizService {
             isCorrect: aiGrade.isCorrect,
             errorAnalysis: aiGrade.errorAnalysis,
             correction: aiGrade.correction,
+            formulas: aiGrade.formulas,
+            correctionSteps: aiGrade.correctionSteps,
+            rememberTip: aiGrade.rememberTip,
           };
         }
       }
@@ -1051,9 +1110,12 @@ export class QuizService {
         selectedOption: rawUserAnswer,
         correctOption: question.correctOption,
         isCorrect: evalResult.isCorrect,
-        // Câu nào đúng thì thôi (errorAnalysis & correction = null); câu nào sai thì chỉ rõ lỗi sai và sửa cho học sinh
+        // Câu nào đúng thì thôi (errorAnalysis & correction = null); câu nào sai thì chỉ rõ lỗi sai, công thức và các bước sửa chi tiết
         errorAnalysis: evalResult.isCorrect ? null : evalResult.errorAnalysis,
         correction: evalResult.isCorrect ? null : evalResult.correction,
+        formulas: evalResult.isCorrect ? [] : evalResult.formulas,
+        correctionSteps: evalResult.isCorrect ? [] : evalResult.correctionSteps,
+        rememberTip: evalResult.isCorrect ? null : evalResult.rememberTip,
         explanation: evalResult.isCorrect ? null : question.explanation,
       });
     }
@@ -1123,6 +1185,8 @@ export class QuizService {
       attemptId: attempt.id,
       quizId: quiz.id,
       quizTitle: quiz.title,
+      subjectId: quiz.subjectId || null,
+      subjectName,
       score: rawCorrectCount,
       normalizedScore,
       totalQuestions,
@@ -1301,6 +1365,20 @@ export class QuizService {
         correction: isCorrect
           ? null
           : stored?.correction || evalResult.correction,
+        formulas: isCorrect
+          ? []
+          : Array.isArray(stored?.formulas) && stored.formulas.length > 0
+            ? stored.formulas
+            : evalResult.formulas,
+        correctionSteps: isCorrect
+          ? []
+          : Array.isArray(stored?.correctionSteps) &&
+              stored.correctionSteps.length > 0
+            ? stored.correctionSteps
+            : evalResult.correctionSteps,
+        rememberTip: isCorrect
+          ? null
+          : stored?.rememberTip || evalResult.rememberTip,
         explanation: isCorrect ? null : q.explanation,
       };
     });
@@ -1310,6 +1388,7 @@ export class QuizService {
       quizId: attempt.quizId,
       quizTitle: attempt.quiz?.title || 'Đề kiểm tra',
       quizDescription: attempt.quiz?.description || '',
+      subjectId: attempt.quiz?.subjectId || null,
       subjectName: attempt.quiz?.subject?.name || 'Tổng hợp',
       duration: attempt.quiz?.duration || 30,
       score: rawCorrectCount,

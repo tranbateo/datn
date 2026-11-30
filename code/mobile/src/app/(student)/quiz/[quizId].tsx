@@ -28,12 +28,14 @@ import { invalidateCache } from '@/lib/ttl-cache';
 import {
   ADAPTIVE_CONTENT_STYLE,
   Badge,
+  buildMobileDeepExplainPrompt,
   Card,
   ErrorView,
   formatReadableMath,
   KeyboardSafeView,
   LoadingView,
   PrimaryButton,
+  QuizCorrectionPanel,
   RichText,
   usePalette,
 } from '@/components/ui/mobile-ui';
@@ -124,7 +126,9 @@ interface QuestionCardProps {
   selected: string;
   qr?: QuestionResult;
   hasResult: boolean;
+  subjectName?: string | null;
   onAnswerChange: (questionId: string, value: string) => void;
+  onAskAi?: (q: Question, selected: string, qr: QuestionResult) => void;
 }
 
 const QuestionCard = React.memo(function QuestionCard({
@@ -133,7 +137,9 @@ const QuestionCard = React.memo(function QuestionCard({
   selected,
   qr,
   hasResult,
+  subjectName,
   onAnswerChange,
+  onAskAi,
 }: QuestionCardProps) {
   const p = usePalette();
   const isEssay = isEssayQuestion(q);
@@ -216,24 +222,39 @@ const QuestionCard = React.memo(function QuestionCard({
       )}
 
       {qr ? (
-        <View style={[styles.explainBox, { backgroundColor: p.cardMuted, gap: 6 }]}>
-          <Text style={{ fontSize: 12, fontWeight: '800', color: p.emerald }}>
-            Đáp án đúng: {formatReadableMath(qr.correctOption)}
-          </Text>
-          {qr.errorAnalysis ? (
-            <Text style={{ fontSize: 12, color: p.rose, lineHeight: 18 }}>
-              Phân tích lỗi: {formatReadableMath(qr.errorAnalysis)}
+        qr.isCorrect ? (
+          <View
+            style={{
+              backgroundColor: p.emeraldSoft,
+              borderColor: p.isDark ? 'rgba(5,150,105,0.45)' : '#A7F3D0',
+              borderWidth: 1,
+              borderRadius: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Ionicons name="checkmark-circle" size={18} color={p.emerald} />
+            <Text style={{ fontSize: 13.5, fontWeight: '700', color: p.emerald, flex: 1 }}>
+              Chính xác — Em đã làm đúng câu này!
             </Text>
-          ) : null}
-          {qr.correction || qr.explanation ? (
-            <RichText
-              content={`**Giải thích:** ${qr.correction || qr.explanation}`}
-              color={p.text}
-              boldColor={p.text}
-              fontSize={12}
-            />
-          ) : null}
-        </View>
+          </View>
+        ) : (
+          <QuizCorrectionPanel
+            errorAnalysis={qr.errorAnalysis}
+            studentAnswer={selected || qr.selectedOption}
+            correctOption={qr.correctOption}
+            formulas={qr.formulas}
+            correctionSteps={qr.correctionSteps}
+            correction={qr.correction}
+            explanation={qr.explanation}
+            rememberTip={qr.rememberTip}
+            subjectName={subjectName}
+            onAskAi={onAskAi ? () => onAskAi(q, selected || qr.selectedOption || '', qr) : undefined}
+          />
+        )
       ) : null}
     </Card>
   );
@@ -261,6 +282,8 @@ export default function QuizExamScreen() {
   const [autoSubmitRetryNeeded, setAutoSubmitRetryNeeded] = useState(false);
 
   const [result, setResult] = useState<{
+    subjectId?: string | null;
+    subjectName?: string | null;
     score: number;
     normalizedScore: number;
     total: number;
@@ -305,6 +328,8 @@ export default function QuizExamScreen() {
         }
         setAnswers(restored);
         setResult({
+          subjectId: detail.subjectId || detail.quiz?.subjectId || null,
+          subjectName: detail.subjectName || detail.quiz?.subject?.name || null,
           score: detail.score,
           normalizedScore: detail.normalizedScore,
           total: detail.totalQuestions,
@@ -393,6 +418,8 @@ export default function QuizExamScreen() {
             ? Math.round((res.score / res.totalQuestions) * 100)
             : 0);
         setResult({
+          subjectId: res.subjectId || quiz.subjectId || null,
+          subjectName: res.subjectName || quiz.subject?.name || null,
           score: res.score,
           normalizedScore: normScore,
           total: res.totalQuestions,
@@ -1184,7 +1211,29 @@ export default function QuizExamScreen() {
               selected={answers[item.q.id] || ''}
               qr={result?.resultsMap[item.q.id]}
               hasResult={Boolean(result) || lockedByAntiCheat || submitting}
+              subjectName={result?.subjectName || quiz?.subject?.name || null}
               onAnswerChange={handleAnswerChange}
+              onAskAi={(qItem, studentAns, qrItem) => {
+                const targetSubjectId = result?.subjectId || quiz?.subjectId || '';
+                const targetSubjectName =
+                  result?.subjectName || quiz?.subject?.name || '';
+                const promptText = buildMobileDeepExplainPrompt({
+                  questionContent: qItem.content,
+                  studentAnswer: studentAns,
+                  correctAnswer: qrItem.correctOption,
+                  formulas: qrItem.formulas,
+                });
+                router.push({
+                  pathname: '/(student)/(tabs)/explore',
+                  params: {
+                    ...(targetSubjectId ? { subjectId: targetSubjectId } : {}),
+                    ...(targetSubjectName ? { subjectName: targetSubjectName } : {}),
+                    prefill: promptText,
+                    autoSend: '1',
+                    askNonce: String(Date.now()),
+                  },
+                });
+              }}
             />
           )}
           ListFooterComponent={

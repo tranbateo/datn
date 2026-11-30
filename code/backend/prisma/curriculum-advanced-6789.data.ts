@@ -732,7 +732,7 @@ export const ADVANCED_CURRICULUM_6789: AdvancedCurriculumAugmentation[] = [
           '- DO + môn võ thuật, thể dục cá nhân trong phòng (do judo, do karate, do aerobics, do yoga, do gymnastics).\n' +
           '- GO + V-ing cho hoạt động ngoài trời (go swimming, go cycling, go fishing, go skiing).\n' +
           '2. Word Formation (Cấu tạo từ cơ bản cho HSG Lớp 6):\n' +
-          '- Danh từ chỉ người: V + -er/-or/-ist (teach -> teacher, act -> actor,发明 invent -> inventor, art -> artist, science -> scientist).\n' +
+          '- Danh từ chỉ người: V + -er/-or/-ist (teach -> teacher, act -> actor, invent -> inventor, art -> artist, science -> scientist).\n' +
           '- Tính từ: N + -ful (careful, peaceful, helpful, polluted/pollution) vs. N + -less (careless, homeless); Tiền tố trái nghĩa: un- (unhappy, unfriendly), im- (impolite, impossible).\n' +
           '3. Sentence Transformation (Viết lại câu không đổi nghĩa):\n' +
           '- There is/are + N <=> S + have/has + N.\n' +

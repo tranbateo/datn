@@ -674,20 +674,37 @@ function convertLatexFragment(raw: string, isInsideMathBlock: boolean): string {
       '$1',
     );
 
-  // Exponents & subscripts: x^{2}, 10^{-3}, x^{2n}, x^2, x_{1}, a^{m+n}
+  // Exponents & subscripts: x^{2}, 10^{-3}, a^(m+n), x^2, x^k, x_{1}, n1, Z1, R0, H2O, CO2
   text = text
     .replace(/\^\{([^{}]+)\}/g, (_, g: string) => {
       const clean = g.trim();
       if (canConvertAll(clean, SUPERSCRIPT_MAP)) return toSuperscript(clean);
       return `^(${clean})`;
     })
-    .replace(/\^([0-9])(?![0-9])/g, (_, g: string) => toSuperscript(g))
+    .replace(/\^\(([0-9a-zA-Z+-]+)\)/g, (_, g: string) => {
+      const clean = g.trim();
+      if (canConvertAll(clean, SUPERSCRIPT_MAP)) return toSuperscript(clean);
+      return `^(${clean})`;
+    })
+    .replace(/\^([0-9nmkx])(?![0-9a-zA-Z])/g, (_, g: string) =>
+      SUPERSCRIPT_MAP[g] ? toSuperscript(g) : `^${g}`,
+    )
     .replace(/_\{([^{}]+)\}/g, (_, g: string) => {
       const clean = g.trim();
       if (canConvertAll(clean, SUBSCRIPT_MAP)) return toSubscript(clean);
       return `_${clean}`;
     })
-    .replace(/_([0-9])(?![0-9])/g, (_, g: string) => toSubscript(g));
+    .replace(/_([0-9])(?![0-9])/g, (_, g: string) => toSubscript(g))
+    .replace(/\b([nZxRdFS])1\b/g, '$1₁')
+    .replace(/\b([nZxRdFS])2\b/g, '$1₂')
+    .replace(/\b([nZxRdF])0\b/g, '$1₀')
+    .replace(/\bV0\b/g, 'V₀')
+    .replace(/\bV2\b/g, 'V₂')
+    .replace(/\bV3\b/g, 'V₃')
+    .replace(/\bH2O\b/g, 'H₂O')
+    .replace(/\bCO2\b/g, 'CO₂')
+    .replace(/\bO2\b/g, 'O₂')
+    .replace(/\blog2\b/gi, 'log₂');
 
   // Plain ASCII arrows & comparisons
   text = text
@@ -1603,6 +1620,319 @@ export function NotificationSheet({
 }
 
 /**
+ * Tạo câu hỏi học sinh hiển thị rõ ràng trong phòng chat Gia sư AI khi bấm "Hỏi AI giải thích sâu hơn".
+ */
+export function buildMobileDeepExplainPrompt(params: {
+  questionContent: string;
+  studentAnswer?: string | null;
+  correctAnswer: string;
+  formulas?: string[];
+}): string {
+  const cleanQ = formatReadableMath(
+    (params.questionContent || '')
+      .replace(/^\[[^\]]+\]\s*/g, '')
+      .replace(/^\[[^\]]+\]\s*/g, '')
+      .trim(),
+  );
+  const cleanStudent = params.studentAnswer?.trim()
+    ? formatReadableMath(params.studentAnswer.trim())
+    : '(Em bỏ trống chưa trả lời)';
+  const cleanCorrect = formatReadableMath((params.correctAnswer || '').trim());
+  const formulaLine =
+    params.formulas && params.formulas.length > 0
+      ? `\n- Công thức / Cấu trúc liên quan: ${params.formulas.map(formatReadableMath).join(' ; ')}`
+      : '';
+
+  return [
+    'Thầy/Cô giải thích sâu hơn giúp em câu làm sai này với ạ:',
+    `- Đề bài: ${cleanQ}`,
+    `- Câu trả lời của em: ${cleanStudent}`,
+    `- Đáp án chuẩn: ${cleanCorrect}${formulaLine}`,
+    'Em chưa hiểu rõ vì sao mình sai và cách áp dụng công thức/các bước giải đúng. Thầy/Cô hướng dẫn chi tiết từng bước kèm 1 ví dụ tương tự giúp em nhé!',
+  ].join('\n');
+}
+
+function parseMobileFallbackSteps(rawText?: string | null): string[] {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return [];
+  const cleaned = trimmed
+    .replace(
+      /^(?:Đáp án\s*\/\s*Lời giải chuẩn|Đáp án chuẩn|Sửa lại cho đúng|Hướng dẫn sửa(?: lại bài giải)?)\s*:\s*[^.\n]+\.\s*/i,
+      '',
+    )
+    .trim();
+  if (!cleaned) return [];
+  if (cleaned.includes('\n')) {
+    return cleaned
+      .split('\n')
+      .map((line) => line.replace(/^(?:Bước\s*\d+\s*[:.-]?|[-•*\d.)]+)\s*/i, '').trim())
+      .filter((line) => line.length >= 3);
+  }
+  const byStep = cleaned.split(/(?=Bước\s*\d+\s*[:.(])/i).map((s) => s.trim());
+  if (byStep.length >= 2) {
+    return byStep
+      .map((part) =>
+        part
+          .replace(/^Bước\s*\d+\s*(?:\([^)]+\))?\s*[:.-]?\s*/i, (m) => {
+            const lm = m.match(/\(([^)]+)\)/);
+            return lm ? `${lm[1]}: ` : '';
+          })
+          .trim(),
+      )
+      .filter((s) => s.length >= 3);
+  }
+  const safeCleaned = cleaned.replace(
+    /([a-zA-Z0-9₀₁₂₃²³)])\s+\.\s+([a-zA-Z0-9₀₁₂₃²³(])/g,
+    '$1 · $2',
+  );
+  return safeCleaned
+    .split(/(?<=[.!?])\s+(?=[A-ZÀ-Ỹ0-9Δ√(|])/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3);
+}
+
+/**
+ * Khung phân tích lỗi sai, công thức / cấu trúc áp dụng & hướng dẫn sửa bài chi tiết từng bước
+ * dễ đọc, tách khối rõ màu cho màn hình Mobile (dùng chung cho Học sinh, Phụ huynh & Giáo viên).
+ */
+export function QuizCorrectionPanel({
+  errorAnalysis,
+  studentAnswer,
+  correctOption,
+  formulas,
+  correctionSteps,
+  correction,
+  explanation,
+  rememberTip,
+  subjectName,
+  onAskAi,
+}: {
+  errorAnalysis?: string | null;
+  studentAnswer?: string | null;
+  correctOption: string;
+  formulas?: string[];
+  correctionSteps?: string[];
+  correction?: string | null;
+  explanation?: string | null;
+  rememberTip?: string | null;
+  subjectName?: string | null;
+  onAskAi?: () => void;
+}) {
+  const p = usePalette();
+  const cleanFormulas = (formulas || [])
+    .map((f) => formatReadableMath(f).trim())
+    .filter(Boolean);
+  const steps =
+    correctionSteps && correctionSteps.length > 0
+      ? correctionSteps.map((s) => formatReadableMath(s))
+      : parseMobileFallbackSteps(correction || explanation).map((s) =>
+          formatReadableMath(s),
+        );
+  const errorText = formatReadableMath(
+    errorAnalysis ||
+      `Câu trả lời của em ("${studentAnswer?.trim() || 'Bỏ trống'}") chưa chính xác.`,
+  );
+
+  return (
+    <View style={{ gap: 10, marginTop: 6 }}>
+      {/* 1. Khối Chỉ ra lỗi sai */}
+      <View
+        style={{
+          backgroundColor: p.roseSoft,
+          borderColor: p.isDark ? 'rgba(225,29,72,0.45)' : '#FECDD3',
+          borderWidth: 1,
+          borderLeftWidth: 4,
+          borderLeftColor: p.rose,
+          borderRadius: 14,
+          padding: 13,
+          gap: 6,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <Ionicons name="alert-circle" size={18} color={p.rose} />
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: p.rose }}>
+            Chỉ ra lỗi sai của em
+          </Text>
+        </View>
+        <Text style={{ fontSize: 13.5, lineHeight: 20.5, color: p.text }}>
+          {errorText}
+        </Text>
+      </View>
+
+      {/* 2. Khối Công thức / Cấu trúc sử dụng */}
+      {cleanFormulas.length > 0 ? (
+        <View
+          style={{
+            backgroundColor: p.indigoSoft,
+            borderColor: p.isDark ? 'rgba(99,102,241,0.45)' : '#C7D2FE',
+            borderWidth: 1,
+            borderLeftWidth: 4,
+            borderLeftColor: p.indigo,
+            borderRadius: 14,
+            padding: 13,
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Ionicons name="calculator-outline" size={18} color={p.indigo} />
+            <Text style={{ fontSize: 13.5, fontWeight: '800', color: p.indigo }}>
+              Công thức / Cấu trúc áp dụng
+            </Text>
+          </View>
+          <View style={{ gap: 7 }}>
+            {cleanFormulas.map((formula, fIdx) => (
+              <View
+                key={`mf-${fIdx}`}
+                style={{
+                  backgroundColor: p.card,
+                  borderColor: p.isDark ? 'rgba(129,140,248,0.4)' : '#A5B4FC',
+                  borderWidth: 1,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                }}
+              >
+                <Text
+                  selectable
+                  style={{
+                    fontSize: 14.5,
+                    fontWeight: '700',
+                    lineHeight: 21,
+                    color: p.text,
+                  }}
+                >
+                  {formula}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {/* 3. Khối Sửa bài & Hướng dẫn giải từng bước */}
+      <View
+        style={{
+          backgroundColor: p.emeraldSoft,
+          borderColor: p.isDark ? 'rgba(5,150,105,0.45)' : '#A7F3D0',
+          borderWidth: 1,
+          borderLeftWidth: 4,
+          borderLeftColor: p.emerald,
+          borderRadius: 14,
+          padding: 13,
+          gap: 10,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <Ionicons name="build-outline" size={17} color={p.emerald} />
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: p.emerald }}>
+            Sửa bài & Hướng dẫn giải chi tiết
+          </Text>
+        </View>
+
+        <View
+          style={{
+            backgroundColor: p.emerald,
+            alignSelf: 'flex-start',
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+            borderRadius: 10,
+          }}
+        >
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#FFFFFF', lineHeight: 19 }}>
+            Đáp án chuẩn: {formatReadableMath(correctOption)}
+          </Text>
+        </View>
+
+        {steps.length > 0 ? (
+          <View style={{ gap: 9 }}>
+            {steps.map((step, sIdx) => (
+              <View
+                key={`ms-${sIdx}`}
+                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 9 }}
+              >
+                <View
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 11,
+                    backgroundColor: p.card,
+                    borderWidth: 1.5,
+                    borderColor: p.emerald,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginTop: 1,
+                  }}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: p.emerald }}>
+                    {sIdx + 1}
+                  </Text>
+                </View>
+                <Text
+                  selectable
+                  style={{
+                    flex: 1,
+                    fontSize: 13.5,
+                    lineHeight: 21,
+                    color: p.text,
+                  }}
+                >
+                  {step}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {rememberTip ? (
+          <View
+            style={{
+              backgroundColor: p.amberSoft,
+              borderColor: p.isDark ? 'rgba(217,119,6,0.45)' : '#FDE68A',
+              borderWidth: 1,
+              borderRadius: 10,
+              padding: 10,
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 8,
+            }}
+          >
+            <Ionicons name="bulb-outline" size={17} color={p.amber} style={{ marginTop: 1 }} />
+            <Text style={{ flex: 1, fontSize: 13, lineHeight: 19.5, color: p.text }}>
+              <Text style={{ fontWeight: '800', color: p.amber }}>Mẹo ghi nhớ: </Text>
+              {formatReadableMath(rememberTip)}
+            </Text>
+          </View>
+        ) : null}
+
+        {onAskAi ? (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={onAskAi}
+            style={{
+              marginTop: 2,
+              backgroundColor: p.indigo,
+              borderRadius: 12,
+              paddingVertical: 11,
+              paddingHorizontal: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+            }}
+          >
+            <Ionicons name="sparkles" size={16} color="#FDE68A" />
+            <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800', flexShrink: 1 }}>
+              Hỏi AI Gia sư{subjectName ? ` môn ${subjectName}` : ''} giải thích sâu hơn
+            </Text>
+            <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/**
  * Shared read-only Attempt Detail Viewer Modal for Parents & Teachers
  * (backed by GET /quiz/attempts/:attemptId with RBAC ownership check).
  */
@@ -1753,24 +2083,16 @@ export function QuizAttemptViewerModal({
                     Bài làm: {qr.selectedOption || '(Bỏ trống)'}
                   </Text>
                   {!qr.isCorrect ? (
-                    <View style={{ backgroundColor: p.cardMuted, padding: 10, borderRadius: 10, gap: 4 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: p.emerald }}>
-                        Đáp án đúng: {qr.correctOption}
-                      </Text>
-                      {qr.errorAnalysis ? (
-                        <Text style={{ fontSize: 12, color: p.rose, lineHeight: 18 }}>
-                          Phân tích lỗi: {qr.errorAnalysis}
-                        </Text>
-                      ) : null}
-                      {qr.correction || qr.explanation ? (
-                        <RichText
-                          content={`**Giải thích:** ${qr.correction || qr.explanation}`}
-                          color={p.text}
-                          boldColor={p.text}
-                          fontSize={12}
-                        />
-                      ) : null}
-                    </View>
+                    <QuizCorrectionPanel
+                      errorAnalysis={qr.errorAnalysis}
+                      studentAnswer={qr.selectedOption}
+                      correctOption={qr.correctOption}
+                      formulas={qr.formulas}
+                      correctionSteps={qr.correctionSteps}
+                      correction={qr.correction}
+                      explanation={qr.explanation}
+                      rememberTip={qr.rememberTip}
+                    />
                   ) : null}
                 </Card>
               ))

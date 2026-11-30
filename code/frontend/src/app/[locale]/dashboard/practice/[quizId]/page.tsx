@@ -19,10 +19,15 @@ import {
   ShieldAlert,
   Sparkles,
   AlertTriangle,
-  Wrench,
   FileEdit,
 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/routing";
+import { QuizCorrectionCard } from "@/components/practice/QuizCorrectionCard";
+import {
+  buildDeepExplainPrompt,
+  formatReadableFormula,
+  PENDING_AI_TUTOR_PROMPT_KEY,
+} from "@/lib/format-formula";
 
 export default function TakeQuizPage() {
   const params = useParams();
@@ -46,6 +51,8 @@ export default function TakeQuizPage() {
 
   const [result, setResult] = useState<{
     attemptId?: string;
+    subjectId?: string | null;
+    subjectName?: string | null;
     score: number;
     normalizedScore: number;
     total: number;
@@ -90,6 +97,9 @@ export default function TakeQuizPage() {
           setAnswers(restoredAnswers);
           setResult({
             attemptId: detail.attemptId,
+            subjectId: detail.subjectId || detail.quiz?.subjectId || null,
+            subjectName:
+              detail.subjectName || detail.quiz?.subject?.name || null,
             score: detail.score,
             normalizedScore: detail.normalizedScore,
             total: detail.totalQuestions,
@@ -174,6 +184,8 @@ export default function TakeQuizPage() {
 
         setResult({
           attemptId: res.attemptId,
+          subjectId: res.subjectId || currentQuiz.subjectId || null,
+          subjectName: res.subjectName || currentQuiz.subject?.name || null,
           score: res.score,
           normalizedScore: normScore,
           total: res.totalQuestions,
@@ -614,7 +626,7 @@ export default function TakeQuizPage() {
               </div>
 
               <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white mb-4 leading-relaxed">
-                {cleanQuestionText}
+                {formatReadableFormula(cleanQuestionText)}
               </h3>
 
               {/* Nếu là câu Trắc nghiệm */}
@@ -677,7 +689,7 @@ export default function TakeQuizPage() {
                             isSelected ? "font-semibold" : ""
                           }`}
                         >
-                          {opt}
+                          {formatReadableFormula(opt)}
                         </span>
                         {icon}
                       </div>
@@ -710,37 +722,45 @@ export default function TakeQuizPage() {
                 </div>
               )}
 
-              {/* QUY TẮC SƯ PHẠM: Câu nào ĐÚNG thì thôi; Câu nào SAI thì chỉ ra lỗi sai và sửa cho học sinh */}
+              {/* QUY TẮC SƯ PHẠM: Câu nào ĐÚNG thì thôi; Câu nào SAI thì chỉ rõ lỗi sai, công thức, từng bước sửa & nút Hỏi AI sâu hơn */}
               {result && !isCorrect && (
-                <div className="mt-5 rounded-2xl border border-red-200 dark:border-red-800/70 overflow-hidden">
-                  <div className="p-4 bg-red-50 dark:bg-red-950/30 border-b border-red-100 dark:border-red-900/50 flex items-start gap-3">
-                    <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-                    <div className="text-sm">
-                      <p className="font-extrabold text-red-800 dark:text-red-300 mb-1">
-                        Chỉ ra lỗi sai của em:
-                      </p>
-                      <p className="text-red-700 dark:text-red-300 leading-relaxed">
-                        {qr?.errorAnalysis ||
-                          `Câu trả lời của em ("${answers[q.id] || "Bỏ trống"}") chưa chính xác.`}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/20 flex items-start gap-3">
-                    <Wrench className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <div className="text-sm space-y-1">
-                      <p className="font-extrabold text-emerald-800 dark:text-emerald-300">
-                        Sửa bài & Hướng dẫn giải đúng cho em:
-                      </p>
-                      <p className="font-bold text-emerald-700 dark:text-emerald-400">
-                        Đáp án chuẩn: {correctOption}
-                      </p>
-                      <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-                        {qr?.correction || qr?.explanation || q.explanation}
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <QuizCorrectionCard
+                  errorAnalysis={qr?.errorAnalysis}
+                  studentAnswer={answers[q.id]}
+                  correctOption={correctOption || ""}
+                  formulas={qr?.formulas}
+                  correctionSteps={qr?.correctionSteps}
+                  correction={qr?.correction}
+                  explanation={qr?.explanation || q.explanation}
+                  rememberTip={qr?.rememberTip}
+                  subjectName={result.subjectName || quiz.subject?.name}
+                  onAskAi={() => {
+                    const targetSubjectId = result.subjectId || quiz.subjectId;
+                    const targetSubjectName =
+                      result.subjectName || quiz.subject?.name || "";
+                    const promptText = buildDeepExplainPrompt({
+                      questionContent: q.content,
+                      studentAnswer: answers[q.id],
+                      correctAnswer: correctOption || "",
+                      formulas: qr?.formulas,
+                    });
+                    try {
+                      sessionStorage.setItem(
+                        PENDING_AI_TUTOR_PROMPT_KEY,
+                        promptText,
+                      );
+                    } catch {
+                      // fallback to query param below
+                    }
+                    const qs = new URLSearchParams();
+                    if (targetSubjectId) qs.set("subjectId", targetSubjectId);
+                    if (targetSubjectName) qs.set("subjectName", targetSubjectName);
+                    if (quiz.grade) qs.set("grade", String(quiz.grade));
+                    qs.set("autoAsk", "1");
+                    qs.set("askNonce", String(Date.now()));
+                    router.push(`${APP_ROUTES.AI_TUTOR}?${qs.toString()}`);
+                  }}
+                />
               )}
             </div>
           );
