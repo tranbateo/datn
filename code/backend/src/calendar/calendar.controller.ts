@@ -66,21 +66,54 @@ export class CalendarController {
   }
 
   @Post('ocr')
-  @UseInterceptors(FileInterceptor('file'))
-  async ocrSchedule(@UploadedFile() file: Express.Multer.File) {
-    if (!file) {
-      throw new BadRequestException('Image file is required');
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  ocrSchedule(
+    @UploadedFile() file?: Express.Multer.File,
+    @Body() body?: { imageBase64?: string; mimeType?: string },
+  ) {
+    let resolvedFile = file;
+
+    if (!resolvedFile && body?.imageBase64?.trim()) {
+      const raw = body.imageBase64.trim();
+      let base64Payload = raw;
+      let headerMime = body.mimeType || 'image/jpeg';
+
+      if (raw.toLowerCase().startsWith('data:image/')) {
+        const markerIdx = raw.toLowerCase().indexOf(';base64,');
+        if (markerIdx > 5) {
+          headerMime = raw.slice(5, markerIdx);
+          base64Payload = raw.slice(markerIdx + 8);
+        }
+      }
+
+      const buffer = Buffer.from(base64Payload.replace(/\s+/g, ''), 'base64');
+      const declaredMime = headerMime
+        .toLowerCase()
+        .replace('image/jpg', 'image/jpeg');
+      resolvedFile = {
+        buffer,
+        mimetype: declaredMime,
+        size: buffer.length,
+        originalname: 'schedule.jpg',
+      } as Express.Multer.File;
+    }
+
+    if (!resolvedFile?.buffer?.length) {
+      throw new BadRequestException('Vui lòng chọn ảnh thời khóa biểu.');
     }
     const maxBytes = 10 * 1024 * 1024;
-    if (file.size > maxBytes) {
+    if (resolvedFile.size > maxBytes) {
       throw new BadRequestException('Kích thước ảnh không được vượt quá 10MB.');
     }
-    if (!isValidImageBuffer(file.buffer)) {
+    if (!isValidImageBuffer(resolvedFile.buffer)) {
       throw new BadRequestException(
         'Định dạng ảnh không hợp lệ (chỉ chấp nhận JPEG, PNG hoặc WEBP).',
       );
     }
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-    return this.calendarService.ocrSchedule(file);
+    return this.calendarService.ocrSchedule(resolvedFile);
   }
 }

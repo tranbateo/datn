@@ -61,6 +61,7 @@ export default function StudentAiTutorScreen() {
     uri: string;
     name?: string;
     type?: string;
+    base64?: string | null;
   } | null>(null);
 
   const [loadingInit, setLoadingInit] = useState(true);
@@ -111,7 +112,12 @@ export default function StudentAiTutorScreen() {
   const executeSend = useCallback(
     async (options: {
       promptText: string;
-      imageToSend?: { uri: string; name?: string; type?: string } | null;
+      imageToSend?: {
+        uri: string;
+        name?: string;
+        type?: string;
+        base64?: string | null;
+      } | null;
       overrideSubjectId?: string | null;
       overrideSubjectName?: string | null;
       forceNewSession?: boolean;
@@ -396,8 +402,16 @@ export default function StudentAiTutorScreen() {
     }
 
     const res = fromCamera
-      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.75 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
+      ? await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.55,
+          base64: true,
+        })
+      : await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.55,
+          base64: true,
+        });
 
     if (!res.canceled && res.assets?.[0]) {
       const asset = res.assets[0];
@@ -405,6 +419,7 @@ export default function StudentAiTutorScreen() {
         uri: asset.uri,
         name: asset.fileName || 'homework.jpg',
         type: asset.mimeType || 'image/jpeg',
+        base64: asset.base64 || null,
       });
     }
   };

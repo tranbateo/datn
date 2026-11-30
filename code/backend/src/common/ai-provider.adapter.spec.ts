@@ -2,6 +2,7 @@ import {
   stripReasoningBlocks,
   stripRedundantSubjectPreamble,
   sanitizeCjkLeakage,
+  shouldEnableQwenThinking,
   isSelfHostedAiEnabled,
   isGroqAiEnabled,
   createChatModelAdapter,
@@ -68,6 +69,12 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
         'Xin chào học sinh!',
       );
     });
+
+    it('strips duplicate manual trailing "Nguồn tham khảo: [...]" line', () => {
+      const raw =
+        'Chào em! Đây là tóm tắt Unit 1.\n\nNguồn tham khảo: [SGK_Tieng_Anh₆_Global_Success_KNTT.pdf - Trang 8]';
+      expect(stripReasoningBlocks(raw)).toBe('Chào em! Đây là tóm tắt Unit 1.');
+    });
   });
 
   describe('isSelfHostedAiEnabled', () => {
@@ -85,8 +92,52 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
     });
   });
 
+  describe('shouldEnableQwenThinking (Adaptive Thinking)', () => {
+    it('keeps fast non-thinking mode for greetings, syllabus overviews, and JSON quiz prompts', () => {
+      expect(
+        shouldEnableQwenThinking([
+          { role: 'user', content: 'Tôi muốn học tiếng Anh lớp 6' },
+        ]),
+      ).toBe(false);
+      expect(
+        shouldEnableQwenThinking([
+          {
+            role: 'system',
+            content:
+              'Hãy biên soạn câu hỏi trắc nghiệm trả về định dạng JSON thuần túy.',
+          },
+          {
+            role: 'user',
+            content: 'Biên soạn 5 câu hỏi về phương trình bậc hai',
+          },
+        ]),
+      ).toBe(false);
+    });
+
+    it('enables thinking mode for math/physics calculations and quiz error corrections', () => {
+      expect(
+        shouldEnableQwenThinking([
+          {
+            role: 'user',
+            content:
+              '<context>\nTài liệu Toán 9\n</context>\nCâu hỏi của học sinh về môn Toán lớp 9: Giải phương trình 2x^2 - 7x + 3 = 0',
+          },
+        ]),
+      ).toBe(true);
+      expect(
+        shouldEnableQwenThinking([
+          {
+            role: 'user',
+            content:
+              'Vì sao em làm sai câu này? Em đã chọn A nhưng đáp án đúng là B.',
+          },
+        ]),
+      ).toBe(true);
+    });
+  });
+
   describe('OllamaChatModel & OllamaEmbeddingsAdapter', () => {
-    it('invokes Ollama /api/chat endpoint and strips <think> tags', async () => {
+    it('invokes Ollama /api/chat with num_ctx=8192, Adaptive Thinking, and strips <think> tags', async () => {
       const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce({
         ok: true,
         json: () =>
@@ -111,6 +162,16 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
           method: 'POST',
         }),
       );
+      const rawBody = fetchSpy.mock.calls[0]?.[1]?.body;
+      const sentBody = JSON.parse(
+        typeof rawBody === 'string' ? rawBody : '{}',
+      ) as {
+        think?: boolean;
+        options?: { num_ctx?: number; repeat_penalty?: number };
+      };
+      expect(sentBody.think).toBe(true);
+      expect(sentBody.options?.num_ctx).toBe(8192);
+      expect(sentBody.options?.repeat_penalty).toBe(1.08);
 
       fetchSpy.mockRestore();
     });

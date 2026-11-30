@@ -145,6 +145,7 @@ export class ParentsService {
             studentCode: true,
             fullName: true,
             email: true,
+            avatarUrl: true,
             grade: true,
             school: {
               select: { id: true, name: true, code: true },

@@ -134,8 +134,16 @@ export default function StudentScheduleScreen() {
     }
 
     const res = fromCamera
-      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+      ? await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.55,
+          base64: true,
+        })
+      : await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.55,
+          base64: true,
+        });
 
     if (res.canceled || !res.assets?.[0]) return;
 
@@ -146,22 +154,54 @@ export default function StudentScheduleScreen() {
         asset.uri,
         asset.fileName || 'schedule.jpg',
         asset.mimeType || 'image/jpeg',
+        asset.base64 || null,
       );
       if (!Array.isArray(parsed) || parsed.length === 0) {
         Alert.alert('Không tìm thấy lịch', 'Không nhận diện được tiết học nào trong ảnh.');
         return;
       }
 
+      let savedCount = 0;
+      let skippedCount = 0;
       for (const item of parsed) {
-        await calendarApi.create({
-          title: item.title,
-          type: item.type || 'CLASS',
-          startTime: item.startTime,
-          endTime: item.endTime,
-          description: item.description,
-        });
+        const cleanTitle = (item.title || '').trim();
+        const startMs = new Date(item.startTime).getTime();
+        const endMs = new Date(item.endTime).getTime();
+        if (
+          !cleanTitle ||
+          Number.isNaN(startMs) ||
+          Number.isNaN(endMs) ||
+          endMs <= startMs
+        ) {
+          skippedCount += 1;
+          continue;
+        }
+        try {
+          await calendarApi.create({
+            title: cleanTitle,
+            type: item.type || 'CLASS',
+            startTime: new Date(startMs).toISOString(),
+            endTime: new Date(endMs).toISOString(),
+            description: item.description?.trim() || undefined,
+          });
+          savedCount += 1;
+        } catch {
+          skippedCount += 1;
+        }
       }
-      Alert.alert('Thành công', `Đã trích xuất và lưu ${parsed.length} buổi học từ ảnh!`);
+      if (savedCount === 0) {
+        Alert.alert(
+          'Không lưu được lịch học',
+          'Ảnh thời khóa biểu chưa đủ rõ để nhận diện ngày giờ hợp lệ. Em vui lòng chụp rõ hơn hoặc thêm thủ công nhé!',
+        );
+        return;
+      }
+      Alert.alert(
+        'Thành công',
+        skippedCount > 0
+          ? `Đã trích xuất và lưu ${savedCount} buổi học (${skippedCount} mục thiếu ngày giờ hợp lệ đã được bỏ qua).`
+          : `Đã trích xuất và lưu ${savedCount} buổi học từ ảnh!`,
+      );
       invalidateCache('student:home');
       await loadEvents();
     } catch (err: unknown) {

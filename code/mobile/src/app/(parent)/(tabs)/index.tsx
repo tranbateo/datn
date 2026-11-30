@@ -15,6 +15,7 @@ import {
   notificationsApi,
   parentApi,
   quizApi,
+  usersApi,
   type MasteryStatus,
   type NotificationItem,
   type ParentDashboardData,
@@ -55,7 +56,7 @@ const MASTERY_MAP: Record<
 export default function ParentDashboardScreen() {
   const p = usePalette();
   const router = useRouter();
-  const { user } = useAuthStore();
+  const { user, updateUser } = useAuthStore();
   const cached = getCached<ParentDashSnapshot>(PARENT_DASH_CACHE_KEY);
 
   const [dashboard, setDashboard] = useState<ParentDashboardData | null>(
@@ -96,7 +97,6 @@ export default function ParentDashboardScreen() {
   };
 
   const loadData = useCallback(async (force = false) => {
-    if (!useAuthStore.getState().token) return;
     if (!force && isCacheFresh(PARENT_DASH_CACHE_KEY)) {
       const snap = getCached<ParentDashSnapshot>(PARENT_DASH_CACHE_KEY);
       if (snap) {
@@ -108,10 +108,14 @@ export default function ParentDashboardScreen() {
       }
     }
     try {
-      const [dash, notifs] = await Promise.all([
+      const [dash, notifs, profileRes] = await Promise.all([
         parentApi.getDashboard(),
         notificationsApi.list().catch(() => []),
+        usersApi.getProfile().catch(() => null),
       ]);
+      if (profileRes) {
+        void updateUser(profileRes);
+      }
       const safeNotifs = Array.isArray(notifs) ? notifs : dash.parentNotifications || [];
       setDashboard(dash);
       setNotifications(safeNotifs);
@@ -131,7 +135,7 @@ export default function ParentDashboardScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [updateUser]);
 
   useFocusEffect(
     useCallback(() => {
@@ -280,11 +284,13 @@ export default function ParentDashboardScreen() {
                 {/* Child Hero Card */}
                 <View style={[styles.hero, { backgroundColor: p.indigo }]}>
                   <View style={styles.heroRow}>
-                    <View style={styles.heroAvatar}>
-                      <Text style={{ color: p.indigo, fontSize: 22, fontWeight: '800' }}>
-                        {activeEntry.student.fullName.charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
+                    <UserAvatar
+                      uri={activeEntry.student.avatarUrl}
+                      name={activeEntry.student.fullName}
+                      size={52}
+                      bgColor="#FFFFFF"
+                      textColor={p.indigo}
+                    />
                     <View style={{ flex: 1, gap: 3 }}>
                       <Text style={{ color: '#FFFFFF', fontSize: 19, fontWeight: '800' }}>
                         {activeEntry.student.fullName}
@@ -351,7 +357,7 @@ export default function ParentDashboardScreen() {
                     <Text style={[styles.kpiLabel, { color: p.textMuted }]}>Điểm TB</Text>
                     <Text style={[styles.kpiVal, { color: p.emerald }]}>
                       {activeEntry.summary?.overallAverageScore !== null &&
-                      activeEntry.summary?.overallAverageScore !== undefined
+                        activeEntry.summary?.overallAverageScore !== undefined
                         ? `${activeEntry.summary.overallAverageScore}`
                         : '--'}
                     </Text>
@@ -374,7 +380,7 @@ export default function ParentDashboardScreen() {
                   Mức độ nắm vững từng môn
                 </Text>
                 {!activeEntry.subjectAnalytics ||
-                activeEntry.subjectAnalytics.length === 0 ? (
+                  activeEntry.subjectAnalytics.length === 0 ? (
                   <EmptyView
                     icon="analytics-outline"
                     title="Chưa có dữ liệu môn học"
@@ -466,7 +472,7 @@ export default function ParentDashboardScreen() {
                 )}
                 {/* Child Recent Notifications */}
                 {activeEntry.recentNotifications &&
-                activeEntry.recentNotifications.length > 0 ? (
+                  activeEntry.recentNotifications.length > 0 ? (
                   <>
                     <Text style={[styles.secTitle, { color: p.text }]}>
                       Thông báo gần đây của con

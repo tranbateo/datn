@@ -28,6 +28,43 @@ import {
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AuditLogService } from '../audit-log/audit-log.service';
 
+function detectImageMimeFromBuffer(
+  buffer?: Buffer,
+  declaredMime?: string,
+): string | null {
+  if (buffer && buffer.length >= 4) {
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    ) {
+      return 'image/png';
+    }
+    if (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return 'image/webp';
+    }
+    if (buffer.subarray(0, 4).toString('ascii') === 'GIF8') {
+      return 'image/gif';
+    }
+  }
+  const normalized = (declaredMime || '').toLowerCase().trim();
+  if (normalized === 'image/jpg') return 'image/jpeg';
+  if (
+    ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(normalized)
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
 @ApiTags('Users')
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -97,28 +134,58 @@ export class UsersController {
     return this.usersService.findOne(id, req.user);
   }
 
-  @ApiOperation({ summary: 'Upload avatar image file for current user' })
+  @ApiOperation({
+    summary: 'Upload avatar image file or base64 for current user',
+  })
   @Post('profile/avatar')
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 5 * 1024 * 1024 },
+      limits: { fileSize: 8 * 1024 * 1024 },
     }),
   )
-  async uploadAvatar(
+  uploadAvatar(
     @Request() req: any,
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile() file?: Express.Multer.File,
+    @Body()
+    body?: { avatarUrl?: string; avatarBase64?: string; mimeType?: string },
   ) {
-    if (!file) {
+    const userId = req.user.id || req.user.userId;
+
+    // 1. Hỗ trợ gửi ảnh dạng base64/JSON trực tiếp (ổn định 100% trên Android/HyperOS/iOS)
+    const rawJsonAvatar = (body?.avatarUrl || body?.avatarBase64 || '').trim();
+    if (!file && rawJsonAvatar) {
+      let dataUrl = rawJsonAvatar;
+      if (
+        !dataUrl.startsWith('data:image/') &&
+        !/^https?:\/\//i.test(dataUrl) &&
+        !dataUrl.startsWith('/uploads/')
+      ) {
+        const cleanB64 = rawJsonAvatar.replace(/\s+/g, '');
+        const decodedHead = Buffer.from(cleanB64.slice(0, 32), 'base64');
+        const mime =
+          detectImageMimeFromBuffer(decodedHead, body?.mimeType) ||
+          'image/jpeg';
+        dataUrl = `data:${mime};base64,${cleanB64}`;
+      }
+      return this.usersService.update(
+        userId,
+        { avatarUrl: dataUrl },
+        req.user.role,
+      );
+    }
+
+    if (!file?.buffer?.length) {
       throw new BadRequestException('Vui lòng chọn file ảnh đại diện.');
     }
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowedMimes.includes(file.mimetype)) {
+
+    const detectedMime = detectImageMimeFromBuffer(file.buffer, file.mimetype);
+    if (!detectedMime) {
       throw new BadRequestException(
         'Định dạng ảnh không hợp lệ. Chỉ chấp nhận JPG, PNG, WEBP hoặc GIF.',
       );
     }
-    const userId = req.user.id || req.user.userId;
-    const base64DataUrl = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
+
+    const base64DataUrl = `data:${detectedMime};base64,${file.buffer.toString('base64')}`;
     return this.usersService.update(
       userId,
       { avatarUrl: base64DataUrl },

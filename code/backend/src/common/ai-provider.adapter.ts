@@ -109,8 +109,22 @@ export function stripRedundantSubjectPreamble(text: string): string {
 }
 
 /**
+ * Loại bỏ dòng "Nguồn tham khảo: [...]" do LLM tự viết ở cuối câu trả lời
+ * vì giao diện đã tự động hiển thị thẻ nguồn trích dẫn RAG chuẩn bên dưới.
+ */
+export function stripTrailingManualSourceLine(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(
+      /(?:\r?\n)+\s*(?:\*\*)?Nguồn(?:\s+tài\s+liệu)?\s+tham\s+khảo\s*:(?:\*\*)?\s*\[[^\]]*\][^\n]*\s*$/gi,
+      '',
+    )
+    .trimEnd();
+}
+
+/**
  * Loại bỏ khối suy nghĩ nội bộ <think>...</think> cũng như các thẻ </think> / <think>
- * lẻ, ký tự CJK rò rỉ và câu rào đón phiên học thừa của dòng mô hình Qwen3-8B.
+ * lẻ, ký tự CJK rò rỉ, câu rào đón phiên học thừa và dòng nguồn tham khảo trùng lặp.
  */
 export function stripReasoningBlocks(text: string): string {
   if (!text) return '';
@@ -118,7 +132,8 @@ export function stripReasoningBlocks(text: string): string {
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<\/?think>/gi, '');
   const noCjk = sanitizeCjkLeakage(noThink).trim();
-  return stripRedundantSubjectPreamble(noCjk);
+  const noPreamble = stripRedundantSubjectPreamble(noCjk);
+  return stripTrailingManualSourceLine(noPreamble);
 }
 
 function getPartialThinkTagSuffixLength(text: string): number {
@@ -214,7 +229,91 @@ export interface OllamaChatModelOptions {
   model?: string;
   temperature?: number;
   maxOutputTokens?: number;
+  numCtx?: number;
+  enableThinking?: boolean | 'auto';
   stripThinkTags?: boolean;
+}
+
+/**
+ * Quyết định thông minh (Adaptive Thinking) cho Qwen3-8B:
+ * - Giữ `think: false` cho câu chào hỏi, tóm tắt chương trình, sinh JSON quiz (nhanh ~1-3s).
+ * - Tự bật `think: true` khi gặp bài tập tính toán, chứng minh, chữa câu làm sai, viết lại câu/chia động từ
+ *   để Qwen3-8B tự kiểm tra phép tính và logic trong <think> trước khi xuất câu trả lời chuẩn xác.
+ */
+export function shouldEnableQwenThinking(
+  messages: OllamaMessagePayload[],
+): boolean {
+  const envMode = (process.env.OLLAMA_THINKING_MODE || 'auto')
+    .trim()
+    .toLowerCase();
+  if (envMode === 'never' || envMode === 'false' || envMode === 'off') {
+    return false;
+  }
+  if (envMode === 'always' || envMode === 'true' || envMode === 'on') {
+    return true;
+  }
+
+  const combinedSystem = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n')
+    .toLowerCase();
+
+  const lastUserRaw =
+    [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+  if (!lastUserRaw.trim()) return false;
+
+  // Luôn tắt thinking cho tác vụ sinh JSON (Quiz / OCR) để đảm bảo JSON sạch & nhanh
+  if (
+    /định dạng json|mảng json|json thuần túy|trả về json|biên soạn \d+ câu hỏi/i.test(
+      `${combinedSystem}\n${lastUserRaw}`,
+    )
+  ) {
+    return false;
+  }
+
+  // Trích đúng phần câu hỏi của học sinh (bỏ phần <context> tránh kích hoạt nhầm)
+  const questionMarker = lastUserRaw.match(
+    /Câu hỏi của học sinh[^:]*:\s*([\s\S]+)$/i,
+  );
+  const studentQuestion = (
+    questionMarker ? questionMarker[1] : lastUserRaw
+  ).trim();
+  const lowerQ = studentQuestion.toLowerCase();
+
+  // Tác vụ chào hỏi / tóm tắt chương trình tổng quan → phản hồi nhanh non-thinking
+  if (
+    /^(xin chào|chào thầy|chào cô|hello|hi|tôi muốn học|em muốn học|tóm tắt chương trình|chương trình gồm|học những gì|tiếp tục|viết tiếp)\b/i.test(
+      lowerQ,
+    ) &&
+    !/tính|giải|chứng minh|tìm x|vì sao.*sai|đáp án đúng|câu hỏi:|em đã chọn/i.test(
+      lowerQ,
+    )
+  ) {
+    return false;
+  }
+
+  // Kích hoạt thinking cho chữa câu sai, giải bài tập tính toán, chứng minh, ngữ pháp khó
+  const hasQuizCorrectionIntent =
+    /vì sao.*sai|em đã chọn|đáp án đúng|chữa bài|sửa lỗi|chỉ ra lỗi sai|giải thích sâu|làm sai|câu này sai|tại sao sai/i.test(
+      lowerQ,
+    );
+  const hasCalculationOrProofIntent =
+    /giải phương trình|hệ phương trình|bất phương trình|chứng minh|rút gọn|tính giá trị|tính tổng|tính nhanh|tìm x\b|tìm y\b|tìm m\b|cực trị|tìm ưcln|tìm bcnn|cân bằng phương trình|tính số mol|khối lượng|nồng độ|điện trở|công suất|hiệu điện thế|cường độ dòng điện|vận tốc|quãng đường|gia tốc|lực đẩy|nucleotide|liên kết hydrogen|chiều dài.*gene|viết lại câu|chia động từ|tìm lỗi sai|chuyển sang bị động|câu điều kiện/i.test(
+      lowerQ,
+    );
+  const hasMathFormulaWithNumbers =
+    /\d/.test(studentQuestion) &&
+    (/[=^²³√Ω+*/×÷]|(?:\b(?:cm|mm|dm|m|km|kg|gam|mol|lit|lít|giờ|phút|giây|w|kw|v|a|j|kj|å|°)\b)/i.test(
+      studentQuestion,
+    ) ||
+      /tính\s|bằng bao nhiêu|bao nhiêu/i.test(lowerQ));
+
+  return (
+    hasQuizCorrectionIntent ||
+    hasCalculationOrProofIntent ||
+    hasMathFormulaWithNumbers
+  );
 }
 
 /**
@@ -226,6 +325,8 @@ export class OllamaChatModel implements AiChatModelAdapter {
   private readonly model: string;
   private readonly temperature: number;
   private readonly maxOutputTokens: number;
+  private readonly numCtx: number;
+  private readonly enableThinking: boolean | 'auto';
   private readonly stripThinkTags: boolean;
 
   constructor(options: OllamaChatModelOptions = {}) {
@@ -236,9 +337,46 @@ export class OllamaChatModel implements AiChatModelAdapter {
     this.baseUrl = rawUrl.replace(/\/+$/, '');
     this.model =
       options.model || process.env.OLLAMA_MODEL || 'qwen3-8b-ai-tutor-vn';
-    this.temperature = options.temperature ?? 0.3;
+    this.temperature = options.temperature ?? 0.2;
     this.maxOutputTokens = options.maxOutputTokens ?? 2048;
+    this.numCtx = options.numCtx ?? 8192;
+    this.enableThinking = options.enableThinking ?? 'auto';
     this.stripThinkTags = options.stripThinkTags ?? true;
+  }
+
+  private buildOllamaPayload(
+    chatMessages: OllamaMessagePayload[],
+    stream: boolean,
+  ) {
+    const useThinking =
+      this.enableThinking === 'auto'
+        ? shouldEnableQwenThinking(chatMessages)
+        : this.enableThinking;
+
+    return {
+      model: this.model,
+      messages: chatMessages,
+      stream,
+      think: useThinking,
+      keep_alive: '24h',
+      options: useThinking
+        ? {
+            temperature: Math.max(this.temperature, 0.5),
+            top_p: 0.95,
+            top_k: 20,
+            repeat_penalty: 1.08,
+            num_predict: Math.max(this.maxOutputTokens, 3072),
+            num_ctx: this.numCtx,
+          }
+        : {
+            temperature: this.temperature,
+            top_p: 0.8,
+            top_k: 20,
+            repeat_penalty: 1.12,
+            num_predict: this.maxOutputTokens,
+            num_ctx: this.numCtx,
+          },
+    };
   }
 
   async invoke(input: unknown): Promise<AiChatResponse> {
@@ -250,20 +388,7 @@ export class OllamaChatModel implements AiChatModelAdapter {
         'Content-Type': 'application/json',
         'ngrok-skip-browser-warning': 'true',
       },
-      body: JSON.stringify({
-        model: this.model,
-        messages: chatMessages,
-        stream: false,
-        think: false,
-        keep_alive: '24h',
-        options: {
-          temperature: this.temperature,
-          top_p: 0.85,
-          repeat_penalty: 1.05,
-          num_predict: this.maxOutputTokens,
-          num_ctx: 4096,
-        },
-      }),
+      body: JSON.stringify(this.buildOllamaPayload(chatMessages, false)),
     });
 
     if (!response.ok) {
@@ -287,9 +412,7 @@ export class OllamaChatModel implements AiChatModelAdapter {
   async stream(input: unknown): Promise<AsyncIterable<AiChatResponse>> {
     const chatMessages = extractChatMessages(input);
     const baseUrl = this.baseUrl;
-    const model = this.model;
-    const temperature = this.temperature;
-    const maxOutputTokens = this.maxOutputTokens;
+    const payload = this.buildOllamaPayload(chatMessages, true);
     const stripThink = this.stripThinkTags;
 
     async function* generateStream(): AsyncIterable<AiChatResponse> {
@@ -299,20 +422,7 @@ export class OllamaChatModel implements AiChatModelAdapter {
           'Content-Type': 'application/json',
           'ngrok-skip-browser-warning': 'true',
         },
-        body: JSON.stringify({
-          model,
-          messages: chatMessages,
-          stream: true,
-          think: false,
-          keep_alive: '24h',
-          options: {
-            temperature,
-            top_p: 0.85,
-            repeat_penalty: 1.05,
-            num_predict: maxOutputTokens,
-            num_ctx: 4096,
-          },
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (!response.ok || !response.body) {
@@ -1648,7 +1758,7 @@ export function createChatModelAdapter(options?: {
     return new OllamaChatModel({
       baseUrl: resolvedBaseUrl,
       model: resolvedModel,
-      temperature: options?.temperature ?? 0.3,
+      temperature: options?.temperature ?? 0.2,
       maxOutputTokens: options?.maxOutputTokens ?? 2048,
     });
   }

@@ -25,8 +25,21 @@ const DEV_FALLBACK_API_URL = Platform.select({
 
 const CONFIGURED_API_URL = readConfiguredApiUrl();
 
+export function isLocalLoopbackApiUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i.test(
+    url.trim(),
+  );
+}
+
+const RAW_ENV_API_URL = process.env.EXPO_PUBLIC_API_URL?.trim();
+// Never allow local emulator/loopback URL from .env to leak into preview/production builds
+const SAFE_ENV_API_URL =
+  RAW_ENV_API_URL && (__DEV__ || !isLocalLoopbackApiUrl(RAW_ENV_API_URL))
+    ? RAW_ENV_API_URL
+    : undefined;
+
 const DEFAULT_API_URL: string = (
-  process.env.EXPO_PUBLIC_API_URL ||
+  SAFE_ENV_API_URL ||
   (!__DEV__ && CONFIGURED_API_URL ? CONFIGURED_API_URL : undefined) ||
   DEV_FALLBACK_API_URL ||
   CONFIGURED_API_URL ||
@@ -34,12 +47,6 @@ const DEFAULT_API_URL: string = (
 ).replace(/\/+$/, '');
 
 let runtimeApiBaseUrl: string = DEFAULT_API_URL;
-
-export function isLocalLoopbackApiUrl(url: string): boolean {
-  return /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i.test(
-    url.trim(),
-  );
-}
 
 export function getDefaultApiBaseUrl(): string {
   return DEFAULT_API_URL;

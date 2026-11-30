@@ -283,6 +283,7 @@ export interface ParentDashboardData {
       id: string;
       fullName: string;
       studentCode?: string | null;
+      avatarUrl?: string | null;
       grade: number;
       className?: string | null;
       homeroomTeacher?: {
@@ -456,6 +457,38 @@ export const authApi = {
     }),
 };
 
+function normalizeImageMime(
+  mimeType?: string | null,
+  base64?: string | null,
+): string {
+  const b64Head = (base64 || '')
+    .replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')
+    .trim()
+    .slice(0, 16);
+  if (b64Head.startsWith('/9j/')) return 'image/jpeg';
+  if (b64Head.startsWith('iVBOR')) return 'image/png';
+  if (b64Head.startsWith('UklGR')) return 'image/webp';
+  if (b64Head.startsWith('R0lGOD')) return 'image/gif';
+
+  const lower = (mimeType || '').toLowerCase().trim();
+  if (lower === 'image/png') return 'image/png';
+  if (lower === 'image/webp') return 'image/webp';
+  if (lower === 'image/gif') return 'image/gif';
+  return 'image/jpeg';
+}
+
+function buildImageDataUrl(base64: string, mimeType?: string | null): string {
+  const compact = base64.replace(/\s+/g, '');
+  if (compact.startsWith('data:image/')) {
+    return compact.replace(
+      /^data:image\/jpg;base64,/i,
+      'data:image/jpeg;base64,',
+    );
+  }
+  const safeMime = normalizeImageMime(mimeType, compact);
+  return `data:${safeMime};base64,${compact}`;
+}
+
 export const usersApi = {
   getProfile: () => fetchApi<MobileUser>(API_ENDPOINTS.USERS.PROFILE),
 
@@ -470,17 +503,32 @@ export const usersApi = {
       body: JSON.stringify(payload),
     }),
 
-  uploadAvatar: (uri: string, fileName?: string, mimeType?: string) => {
+  uploadAvatar: (
+    uri: string,
+    fileName?: string,
+    mimeType?: string | null,
+    base64?: string | null,
+  ) => {
+    if (base64 && base64.trim()) {
+      const dataUrl = buildImageDataUrl(base64, mimeType);
+      return fetchApi<MobileUser>(API_ENDPOINTS.USERS.PROFILE, {
+        method: 'PATCH',
+        body: JSON.stringify({ avatarUrl: dataUrl }),
+        timeoutMs: 45_000,
+      });
+    }
+
+    const safeMime = normalizeImageMime(mimeType);
     const formData = new FormData();
     formData.append('file', {
       uri,
       name: fileName || 'avatar.jpg',
-      type: mimeType || 'image/jpeg',
+      type: safeMime,
     } as unknown as Blob);
     return fetchApi<MobileUser>(API_ENDPOINTS.USERS.AVATAR, {
       method: 'POST',
       body: formData,
-      timeoutMs: 30_000,
+      timeoutMs: 45_000,
     });
   },
 
@@ -518,15 +566,28 @@ export const chatApi = {
   sendMessage: (
     sessionId: string,
     content: string,
-    image?: { uri: string; name?: string; type?: string } | null,
+    image?: { uri: string; name?: string; type?: string; base64?: string | null } | null,
   ) => {
+    if (image?.base64?.trim()) {
+      const imageBase64 = buildImageDataUrl(image.base64, image.type);
+      return fetchApi<{
+        userMsg: ChatMessageItem;
+        aiMsg: ChatMessageItem;
+        citations: RagCitation[];
+      }>(API_ENDPOINTS.CHAT.SEND_MESSAGE(sessionId), {
+        method: 'POST',
+        body: JSON.stringify({ content, imageBase64 }),
+        timeoutMs: 90_000,
+      });
+    }
+
     if (image) {
       const formData = new FormData();
       formData.append('content', content);
       formData.append('image', {
         uri: image.uri,
         name: image.name || 'homework.jpg',
-        type: image.type || 'image/jpeg',
+        type: normalizeImageMime(image.type),
       } as unknown as Blob);
       return fetchApi<{
         userMsg: ChatMessageItem;
@@ -553,7 +614,7 @@ export const chatApi = {
   sendMessageStream: async (
     sessionId: string,
     content: string,
-    image: { uri: string; name?: string; type?: string } | null,
+    image: { uri: string; name?: string; type?: string; base64?: string | null } | null,
     onDelta: (chunk: string) => void,
     isRetry = false,
     signal?: AbortSignal,
@@ -751,13 +812,17 @@ export const chatApi = {
         );
       };
 
-      if (image) {
+      if (image?.base64?.trim()) {
+        const imageBase64 = buildImageDataUrl(image.base64, image.type);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.send(JSON.stringify({ content, imageBase64 }));
+      } else if (image) {
         const formData = new FormData();
         formData.append('content', content);
         formData.append('image', {
           uri: image.uri,
           name: image.name || 'homework.jpg',
-          type: image.type || 'image/jpeg',
+          type: normalizeImageMime(image.type),
         } as unknown as Blob);
         xhr.send(formData);
       } else {
@@ -847,12 +912,37 @@ export const calendarApi = {
       method: 'DELETE',
     }),
 
-  ocr: (uri: string, fileName?: string, mimeType?: string) => {
+  ocr: (
+    uri: string,
+    fileName?: string,
+    mimeType?: string | null,
+    base64?: string | null,
+  ) => {
+    if (base64 && base64.trim()) {
+      const safeMime = normalizeImageMime(mimeType, base64);
+      const imageBase64 = buildImageDataUrl(base64, safeMime);
+      return fetchApi<
+        {
+          title: string;
+          description?: string;
+          type?: string;
+          startTime: string;
+          endTime: string;
+        }[]
+      >(API_ENDPOINTS.CALENDAR.OCR, {
+        method: 'POST',
+        body: JSON.stringify({ imageBase64, mimeType: safeMime }),
+        timeoutMs: 90_000,
+      });
+    }
+
+    const safeMime = normalizeImageMime(mimeType);
+
     const formData = new FormData();
     formData.append('file', {
       uri,
       name: fileName || 'schedule.jpg',
-      type: mimeType || 'image/jpeg',
+      type: safeMime,
     } as unknown as Blob);
 
     return fetchApi<
@@ -935,6 +1025,7 @@ export interface TeacherDashboardStats {
     fullName: string;
     studentCode?: string | null;
     email?: string | null;
+    avatarUrl?: string | null;
     primarySubjects: string[];
   };
   totalStudents: number;

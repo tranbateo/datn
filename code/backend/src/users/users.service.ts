@@ -227,14 +227,68 @@ export class UsersService {
       }
     }
 
-    const data: any = { ...dto };
+    const data: Record<string, unknown> = { ...dto };
 
     // BR-LEVEL-001: Student cannot self-change official academic grade
     if (requesterRole === Role.STUDENT && 'grade' in data) {
       delete data.grade;
     }
 
-    if ('password' in data && data.password) {
+    if ('fullName' in data && typeof data.fullName === 'string') {
+      const trimmedName = data.fullName.trim();
+      if (!trimmedName) {
+        throw new BadRequestException('Họ và tên không được để trống.');
+      }
+      data.fullName = trimmedName;
+    }
+
+    if ('phone' in data) {
+      if (typeof data.phone === 'string') {
+        const trimmedPhone = data.phone.trim();
+        data.phone = trimmedPhone.length > 0 ? trimmedPhone : null;
+      } else if (data.phone === undefined) {
+        delete data.phone;
+      }
+    }
+
+    if ('avatarUrl' in data && typeof data.avatarUrl === 'string') {
+      const rawAvatar = data.avatarUrl.trim();
+      if (!rawAvatar) {
+        data.avatarUrl = null;
+      } else {
+        const compactAvatar = rawAvatar.startsWith('data:')
+          ? rawAvatar.replace(/\s+/g, '')
+          : rawAvatar;
+        const normalizedAvatar = compactAvatar.replace(
+          /^data:image\/jpg;base64,/i,
+          'data:image/jpeg;base64,',
+        );
+        const isSafeDataUrl =
+          /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(
+            normalizedAvatar,
+          );
+        const isSafeHttpUrl =
+          /^https?:\/\//i.test(normalizedAvatar) ||
+          normalizedAvatar.startsWith('/uploads/');
+        if (!isSafeDataUrl && !isSafeHttpUrl) {
+          throw new BadRequestException(
+            'Ảnh đại diện không hợp lệ. Chỉ chấp nhận JPG, PNG, WEBP, GIF hoặc đường dẫn ảnh hợp lệ.',
+          );
+        }
+        if (normalizedAvatar.length > 8 * 1024 * 1024) {
+          throw new BadRequestException(
+            'Ảnh đại diện quá lớn. Vui lòng chọn ảnh nhỏ hơn 6MB.',
+          );
+        }
+        data.avatarUrl = normalizedAvatar;
+      }
+    }
+
+    if (
+      'password' in data &&
+      typeof data.password === 'string' &&
+      data.password
+    ) {
       const pepper =
         this.configService.get<string>('PASSWORD_PEPPER') || 'DEFAULT_PEPPER';
       data.passwordHash = await bcrypt.hash(data.password + pepper, 10);
@@ -247,13 +301,11 @@ export class UsersService {
       data.refreshTokenHash = null;
     }
 
-    const updatedUser = await this.prisma.user.update({
+    await this.prisma.user.update({
       where: { id },
       data,
     });
-    delete (updatedUser as any).passwordHash;
-    delete (updatedUser as any).refreshTokenHash;
-    return updatedUser;
+    return this.findOne(id);
   }
 
   async remove(

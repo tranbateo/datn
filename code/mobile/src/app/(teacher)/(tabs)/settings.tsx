@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { usersApi } from '@/services/mobile.services';
+import { invalidateCache } from '@/lib/ttl-cache';
 import { useAuthStore } from '@/store/authStore';
 import {
   ADAPTIVE_CONTENT_STYLE,
@@ -34,21 +37,31 @@ export default function TeacherSettingsScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [feedback, setFeedback] = useState('');
   const [sendingFeedback, setSendingFeedback] = useState(false);
 
-  useEffect(() => {
-    usersApi
-      .getProfile()
-      .then((data) => {
-        setFullName(data.fullName || '');
-        setPhone(data.phone || '');
-        setAvatarUrl(data.avatarUrl || '');
-        void updateUser(data);
-      })
-      .catch(() => undefined);
+  const loadProfile = useCallback(async () => {
+    try {
+      const data = await usersApi.getProfile();
+      setFullName(data.fullName || '');
+      setPhone(data.phone || '');
+      setAvatarUrl(data.avatarUrl || '');
+      void updateUser(data);
+    } catch {
+      // Keep current cached state on transient errors
+    } finally {
+      setRefreshing(false);
+    }
   }, [updateUser]);
+
+  useEffect(() => {
+    const run = async () => {
+      await loadProfile();
+    };
+    void run();
+  }, [loadProfile]);
 
   const handleChangeAvatar = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -60,20 +73,31 @@ export default function TeacherSettingsScreen() {
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.7,
+      quality: 0.35,
+      base64: true,
     });
     if (res.canceled || !res.assets?.[0]) return;
 
+    const asset = res.assets[0];
+    if (asset.base64 && asset.base64.length > 5_500_000) {
+      Alert.alert(
+        'Ảnh quá lớn',
+        'Vui lòng chọn ảnh có dung lượng nhỏ hơn 4MB để làm ảnh đại diện.',
+      );
+      return;
+    }
+
     setUploadingAvatar(true);
     try {
-      const asset = res.assets[0];
       const updated = await usersApi.uploadAvatar(
         asset.uri,
         asset.fileName || 'avatar.jpg',
         asset.mimeType || 'image/jpeg',
+        asset.base64 || null,
       );
       setAvatarUrl(updated.avatarUrl || '');
       void updateUser(updated);
+      invalidateCache('teacher:');
       Alert.alert('Thành công', 'Đã cập nhật ảnh đại diện!');
     } catch (err: unknown) {
       Alert.alert('Lỗi', err instanceof Error ? err.message : 'Không thể tải ảnh.');
@@ -101,10 +125,16 @@ export default function TeacherSettingsScreen() {
     try {
       const updated = await usersApi.updateProfile({
         fullName: fullName.trim(),
-        phone: phone.trim() || undefined,
+        phone: phone.trim(),
         ...(pwd ? { password: pwd } : {}),
       });
+      setFullName(updated.fullName || '');
+      setPhone(updated.phone || '');
+      if (updated.avatarUrl !== undefined) {
+        setAvatarUrl(updated.avatarUrl || '');
+      }
       void updateUser(updated);
+      invalidateCache('teacher:');
       setNewPassword('');
       setConfirmPassword('');
       if (pwd) {
@@ -152,6 +182,16 @@ export default function TeacherSettingsScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, ADAPTIVE_CONTENT_STYLE]}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void loadProfile();
+              }}
+              tintColor={p.emerald}
+            />
+          }
         >
         <Text style={[styles.title, { color: p.text }]}>Cài đặt Giáo viên</Text>
 
@@ -162,6 +202,23 @@ export default function TeacherSettingsScreen() {
             style={{ position: 'relative' }}
           >
             <UserAvatar uri={avatarUrl} name={fullName || 'G'} size={62} bgColor={p.emerald} />
+            {uploadingAvatar ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  borderRadius: 31,
+                  backgroundColor: 'rgba(15, 23, 42, 0.45)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              </View>
+            ) : null}
             <View
               style={{
                 position: 'absolute',

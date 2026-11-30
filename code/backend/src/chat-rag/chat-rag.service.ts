@@ -91,6 +91,45 @@ const VIETNAMESE_QUERY_STOPWORDS = new Set([
   'ba',
 ]);
 
+export function stripVietnameseAccents(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D');
+}
+
+const VIETNAMESE_QUERY_STOPWORDS_ASCII = new Set(
+  Array.from(VIETNAMESE_QUERY_STOPWORDS).map((w) =>
+    stripVietnameseAccents(w).toLowerCase(),
+  ),
+);
+
+function extractQueryBigrams(tokens: string[]): string[] {
+  const bigrams: string[] = [];
+  for (let i = 0; i < tokens.length - 1 && bigrams.length < 10; i++) {
+    const pair = `${tokens[i]} ${tokens[i + 1]}`;
+    if (pair.length >= 5 && !bigrams.includes(pair)) {
+      bigrams.push(pair);
+    }
+  }
+  return bigrams;
+}
+
+function extractChapterOrUnitRefs(asciiQuery: string): string[] {
+  const refs: string[] = [];
+  const regex = /\b(unit|chuong|bai|chuyen de)\s+([0-9]{1,2}|[ivx]{1,4})\b/gi;
+  let match: RegExpExecArray | null = regex.exec(asciiQuery);
+  while (match !== null) {
+    const normalized = `${match[1].toLowerCase()} ${match[2].toLowerCase()}`;
+    if (!refs.includes(normalized)) {
+      refs.push(normalized);
+    }
+    match = regex.exec(asciiQuery);
+  }
+  return refs;
+}
+
 @Injectable()
 export class ChatRagService {
   private vectorStore: SupabaseVectorStore;
@@ -627,6 +666,7 @@ export class ChatRagService {
         `4. Nếu em ở cấp THCS/THPT (Lớp 6–12) và nói muốn học "Tiếng Việt": giải thích nhẹ nhàng rằng từ Lớp 6 môn Tiếng Việt tiếp nối thành môn **Ngữ văn** (gồm Đọc hiểu, Thực hành tiếng Việt và Viết) rồi gợi ý lộ trình học ngay.`,
         `5. Phạm vi khối lớp: Chỉ giải đáp kiến thức đúng chương trình Lớp ${userGrade}, không giải vượt cấp lên lớp cao hơn.`,
         `6. Định dạng Markdown rõ ràng, sạch sẽ, dễ đọc với học sinh. Tuyệt đối không dùng thẻ HTML (như <br>) trong câu trả lời hay trong bảng Markdown.`,
+        `7. Chính xác sư phạm & gọn gàng: KHÔNG lặp lại cùng một nội dung 2 lần; chỉ gắn dấu ❌ trước câu thực sự viết sai kèm bản sửa ✅; KHÔNG nhận xét "em bị sai/thiếu" khi học sinh chưa gửi bài làm; KHÔNG tự gõ dòng "Nguồn tham khảo: [...]" ở cuối bài vì giao diện đã hiển thị thẻ nguồn tự động.`,
       ].join('\n');
     }
 
@@ -642,6 +682,8 @@ export class ChatRagService {
       `5. Khi học sinh muốn tóm tắt chương trình hoặc bắt đầu học môn ${subjectName} lớp ${userGrade}: hãy tóm tắt súc tích, đầy đủ các chương/chủ đề trọng tâm từ <context> (khoảng 250–450 từ mỗi lượt để học sinh dễ theo dõi), giảng ngắn gọn 1 khái niệm đầu tiên kèm ví dụ dễ hiểu và kết thúc trọn vẹn bằng gợi ý 2–3 chủ đề để học tiếp.`,
       `6. Khi học sinh hỏi bài tập đúng chương trình lớp ${userGrade} hoặc nhờ giải thích sâu một câu làm sai từ bài kiểm tra: trình bày rõ theo 4 mục mạch lạc: (a) **Vì sao em làm sai** (chỉ rõ điểm nhầm giữa đáp án em chọn và đáp án đúng), (b) **Công thức / Cấu trúc áp dụng** (bắt buộc ghi rõ nếu câu liên quan tính toán Toán/Vật lí/Hóa học/Sinh học/Công nghệ/Tin học/Địa lí hoặc ngữ pháp Tiếng Anh), (c) **Hướng dẫn giải chi tiết từng bước** (Bước 1, Bước 2, Bước 3...), (d) **Mẹo ghi nhớ & 1 câu luyện tập tương tự** để em tự kiểm tra lại.`,
       `7. Định dạng Markdown hiện đại: chia mục rõ ràng (### 1., ### 2.), dùng gạch đầu dòng in đậm từ khóa (- **Khái niệm:** ...) và dùng bảng Markdown (| Cột 1 | Cột 2 |) khi tổng hợp chương trình, công thức, từ vựng hoặc chia động từ. Tuyệt đối không dùng thẻ HTML (như <br>) trong bảng Markdown — khi có nhiều ý trong bảng, hãy tách thành các hàng riêng hoặc ngăn cách bằng dấu chấm phẩy (;). Dùng ký hiệu toán học Unicode trực quan (ℕ, ℕ*, ℤ, ×, ·, :, ², ³, ₀, ₁, ₂, √, Δ, ≠, ≤, ≥, ⇒, ⇔), TUYỆT ĐỐI KHÔNG dùng cú pháp LaTeX như \\[...\\], \\(...\\), $$...$$, \\begin{aligned}, &=, \\\\, \\frac, \\sqrt, \\mathbb{N} hay a^{m+n}.`,
+      `8. Chính xác sư phạm & không lặp nội dung: Trình bày mạch lạc đúng 1 lượt duy nhất, KHÔNG lặp lại cùng một chủ điểm hoặc mục bài tập 2 lần trong cùng một câu trả lời. Chỉ gắn dấu ❌ trước câu ví dụ THỰC SỰ VIẾT SAI kèm câu sửa đúng ✅ ngay bên cạnh; TUYỆT ĐỐI KHÔNG gắn ❌ cho câu đã viết đúng và KHÔNG nhận xét "em bị sai/thiếu" khi học sinh chưa gửi bài làm. Riêng với môn Tiếng Anh, luôn kèm dịch nghĩa tiếng Việt trong ngoặc ngay sau câu ví dụ tiếng Anh và kiểm tra chuẩn quy tắc chia động từ (tận cùng s, sh, ch, o, x, z → thêm -es; phụ âm + y → đổi thành -ies; nguyên âm + y → thêm -s).`,
+      `9. Không lặp dòng trích dẫn thủ công: KHÔNG tự gõ dòng "Nguồn tham khảo: [...]" hay tên file .pdf ở cuối câu trả lời vì giao diện hệ thống đã tự động hiển thị thẻ nguồn trích dẫn từ RAG ngay bên dưới.`,
     ].join('\n');
   }
 
@@ -800,27 +842,48 @@ export class ChatRagService {
     }
 
     const normalizedQuery = query.toLowerCase();
+    const asciiQuery = stripVietnameseAccents(normalizedQuery);
     const queryTokens = normalizedQuery
       .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .split(/\s+/)
       .filter((w) => w.length >= 2 && !VIETNAMESE_QUERY_STOPWORDS.has(w));
+    const asciiQueryTokens = asciiQuery
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !VIETNAMESE_QUERY_STOPWORDS_ASCII.has(w));
+    const queryBigrams = extractQueryBigrams(asciiQueryTokens);
+    const unitChapterRefs = extractChapterOrUnitRefs(asciiQuery);
 
     // Score courses so if subjectId was not set, we prioritize the most relevant course(s)
     // without letting generic stopwords like "học" falsely match "Tin học" / "Khoa học tự nhiên".
     const scoredCourses = courses
       .map((course) => {
         const subjectLower = (course.subject?.name || '').toLowerCase();
+        const subjectAscii = stripVietnameseAccents(subjectLower);
         const titleLower = course.title.toLowerCase();
+        const titleAscii = stripVietnameseAccents(titleLower);
         const haystack =
           `${course.title} ${course.description || ''} ${course.subject?.name || ''} ${course.lessons.map((l) => `${l.title} ${l.content || ''}`).join(' ')}`.toLowerCase();
+        const haystackAscii = stripVietnameseAccents(haystack);
         let score = 0;
-        if (subjectLower && normalizedQuery.includes(subjectLower)) {
+        if (
+          (subjectLower && normalizedQuery.includes(subjectLower)) ||
+          (subjectAscii && asciiQuery.includes(subjectAscii))
+        ) {
           score += 20;
         }
         for (const token of queryTokens) {
           if (haystack.includes(token)) score += 1;
           if (subjectLower.includes(token)) score += 5;
           if (titleLower.includes(token)) score += 3;
+        }
+        for (const aToken of asciiQueryTokens) {
+          if (haystackAscii.includes(aToken)) score += 1;
+          if (subjectAscii.includes(aToken)) score += 4;
+          if (titleAscii.includes(aToken)) score += 2;
+        }
+        for (const bigram of queryBigrams) {
+          if (haystackAscii.includes(bigram)) score += 4;
         }
         return { course, score };
       })
@@ -902,7 +965,9 @@ export class ChatRagService {
               const fileName = ch.metadata?.fileName || primarySgkDoc;
               const pageNum = Number(ch.metadata?.loc?.pageNumber || 1);
               const lowerContent = (ch.content || '').toLowerCase();
+              const asciiContent = stripVietnameseAccents(lowerContent);
               const lowerFileName = fileName.toLowerCase();
+              const asciiFileName = stripVietnameseAccents(lowerFileName);
               const isTeacherUpload = ch.metadata?.source === 'teacher_upload';
 
               let score = 0;
@@ -911,6 +976,18 @@ export class ChatRagService {
                 if (lowerFileName.includes(token) && token.length >= 3) {
                   score += 4;
                 }
+              }
+              for (const aToken of asciiQueryTokens) {
+                if (asciiContent.includes(aToken)) score += 2;
+                if (asciiFileName.includes(aToken) && aToken.length >= 3) {
+                  score += 3;
+                }
+              }
+              for (const bigram of queryBigrams) {
+                if (asciiContent.includes(bigram)) score += 6;
+              }
+              for (const ref of unitChapterRefs) {
+                if (asciiContent.includes(ref)) score += 12;
               }
 
               // Direct mention of this specific PDF filename in the student's question
@@ -927,7 +1004,7 @@ export class ChatRagService {
               if (isTeacherUpload) {
                 if (score > 0) score += 2;
                 else if (
-                  /tài liệu|đề cương|pdf|bài tập|phiếu|giáo viên|thầy|cô/i.test(
+                  /tài liệu|đề cương|pdf|bài tập|phiếu|giáo viên|thầy|cô|tai lieu|de cuong|bai tap/i.test(
                     normalizedQuery,
                   )
                 ) {
@@ -951,9 +1028,10 @@ export class ChatRagService {
                   a.pageNum - b.pageNum,
             );
 
+          const hasStrongChunkHit = (scoredChunks[0]?.score ?? 0) >= 12;
           const matchedUploadedOrSgkChunks = scoredChunks
             .filter((c) => c.score > 0 || c.isTeacherUpload)
-            .slice(0, 4);
+            .slice(0, hasStrongChunkHit ? 3 : 2);
 
           if (
             matchedUploadedOrSgkChunks[0] &&
@@ -964,7 +1042,7 @@ export class ChatRagService {
 
           for (const ch of matchedUploadedOrSgkChunks) {
             contextBlocks.push(
-              `[Tài liệu PDF: ${ch.fileName} - Trang ${ch.pageNum}]\n${ch.content.slice(0, 950)}`,
+              `[Tài liệu PDF: ${ch.fileName} - Trang ${ch.pageNum}]\n${ch.content.slice(0, 1200)}`,
             );
             const citKey = `${ch.fileName}_${ch.pageNum}`;
             if (!seenCitationKeys.has(citKey) && citations.length < 3) {
@@ -983,14 +1061,29 @@ export class ChatRagService {
         }
       }
 
-      // Score lessons by query relevance, but always include key lessons of the matched subject course so AI knows the full syllabus
+      // Score lessons by query relevance (accented + accent-insensitive + bigrams + chapter/unit refs)
       const scoredLessons = course.lessons
         .map((lesson, idx) => {
+          const titleLower = lesson.title.toLowerCase();
+          const titleAscii = stripVietnameseAccents(titleLower);
           const text = `${lesson.title} ${lesson.content || ''}`.toLowerCase();
+          const textAscii = stripVietnameseAccents(text);
           let lScore = 0;
           for (const token of queryTokens) {
             if (text.includes(token)) lScore += 2;
-            if (lesson.title.toLowerCase().includes(token)) lScore += 3;
+            if (titleLower.includes(token)) lScore += 3;
+          }
+          for (const aToken of asciiQueryTokens) {
+            if (textAscii.includes(aToken)) lScore += 2;
+            if (titleAscii.includes(aToken)) lScore += 3;
+          }
+          for (const bigram of queryBigrams) {
+            if (textAscii.includes(bigram)) lScore += 6;
+            if (titleAscii.includes(bigram)) lScore += 10;
+          }
+          for (const ref of unitChapterRefs) {
+            if (titleAscii.includes(ref)) lScore += 18;
+            else if (textAscii.includes(ref)) lScore += 10;
           }
 
           const isAdvancedLesson =
@@ -1029,7 +1122,8 @@ export class ChatRagService {
         bestLessonScore = scoredLessons[0].lScore;
       }
 
-      for (const item of scoredLessons.slice(0, 4)) {
+      const topLessonLimit = (scoredLessons[0]?.lScore ?? 0) >= 12 ? 3 : 4;
+      for (const item of scoredLessons.slice(0, topLessonLimit)) {
         contextBlocks.push(
           `[File: ${item.docFile} - Trang ${item.pageNum} | ${item.lesson.title}]\n${item.lesson.content || ''}`,
         );
@@ -1053,8 +1147,8 @@ export class ChatRagService {
       }
     }
 
-    // Keep context concise so Ollama num_ctx (4096) never truncates the System Prompt
-    contextDocs = contextBlocks.join('\n\n').slice(0, 5200);
+    // Keep context rich yet focused inside num_ctx (8192) to avoid lost-in-the-middle on 8B models
+    contextDocs = contextBlocks.join('\n\n').slice(0, 6400);
     return { contextDocs, citations, bestLessonScore };
   }
 
@@ -1253,6 +1347,7 @@ export class ChatRagService {
     content: string,
     image?: Express.Multer.File,
     requesterId?: string,
+    bodyImageBase64?: string,
   ) {
     const session = await this.prisma.chatSession.findUnique({
       where: { id: sessionId },
@@ -1273,6 +1368,14 @@ export class ChatRagService {
     let imageUrl = null;
     if (image) {
       imageUrl = `data:${image.mimetype};base64,${image.buffer.toString('base64')}`;
+    } else if (bodyImageBase64 && bodyImageBase64.trim()) {
+      const cleanB64 = bodyImageBase64.trim();
+      imageUrl = cleanB64.startsWith('data:image/')
+        ? cleanB64.replace(
+            /^data:image\/jpg;base64,/i,
+            'data:image/jpeg;base64,',
+          )
+        : `data:image/jpeg;base64,${cleanB64}`;
     }
 
     const userMsg = await this.prisma.chatMessage.create({
@@ -1408,11 +1511,13 @@ export class ChatRagService {
             session.user?.school?.aiProvider,
           );
 
-          const chatHistoryMessages = priorHistory.map((m) =>
-            m.role === 'assistant'
-              ? new AIMessage({ content: m.content })
-              : new HumanMessage({ content: m.content }),
-          );
+          const chatHistoryMessages = priorHistory
+            .slice(-6)
+            .map((m) =>
+              m.role === 'assistant'
+                ? new AIMessage({ content: m.content })
+                : new HumanMessage({ content: m.content }),
+            );
 
           const response = await activeModel.invoke([
             new SystemMessage({ content: systemPrompt }),
@@ -1648,11 +1753,13 @@ export class ChatRagService {
             session.user?.school?.aiProvider,
           );
 
-          const chatHistoryMessages = priorHistory.map((m) =>
-            m.role === 'assistant'
-              ? new AIMessage({ content: m.content })
-              : new HumanMessage({ content: m.content }),
-          );
+          const chatHistoryMessages = priorHistory
+            .slice(-6)
+            .map((m) =>
+              m.role === 'assistant'
+                ? new AIMessage({ content: m.content })
+                : new HumanMessage({ content: m.content }),
+            );
 
           const stream = await activeModel.stream([
             new SystemMessage({ content: systemPrompt }),

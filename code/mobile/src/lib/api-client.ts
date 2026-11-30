@@ -111,10 +111,12 @@ export async function fetchApi<T>(
   endpoint: string,
   options: FetchOptions = {},
   isRetry = false,
+  networkRetryCount = 0,
 ): Promise<T> {
-  const { timeoutMs = 45_000, skipAuth = false, headers, body, ...rest } = options;
+  const { timeoutMs = 65_000, skipAuth = false, headers, body, ...rest } = options;
   const token = useAuthStore.getState().token;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const method = (rest.method || 'GET').toUpperCase();
 
   const mergedHeaders: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -141,8 +143,27 @@ export async function fetchApi<T>(
     if (err instanceof Error && err.name === 'AbortError') {
       throw new ApiError('Yêu cầu quá thời gian chờ. Vui lòng thử lại.', 408);
     }
+
+    // Retry once on transient Android OkHttp / Render idle-socket drops for safe/idempotent requests
+    const canRetryNetwork =
+      networkRetryCount === 0 &&
+      !isFormData &&
+      (method === 'GET' ||
+        method === 'HEAD' ||
+        method === 'PUT' ||
+        method === 'PATCH' ||
+        method === 'DELETE' ||
+        endpoint === API_ENDPOINTS.USERS.AVATAR);
+
+    if (canRetryNetwork) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      return fetchApi<T>(endpoint, options, isRetry, networkRetryCount + 1);
+    }
+
+    const detail =
+      err instanceof Error && err.message ? ` (${err.message.slice(0, 80)})` : '';
     throw new ApiError(
-      `Không thể kết nối máy chủ (${getApiBaseUrl()}). Hãy kiểm tra mạng hoặc cấu hình địa chỉ API.`,
+      `Không thể kết nối máy chủ (${getApiBaseUrl()}). Hãy kiểm tra mạng hoặc cấu hình địa chỉ API.${detail}`,
       0,
     );
   } finally {

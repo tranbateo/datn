@@ -262,7 +262,7 @@ export default function TeacherContentScreen() {
       if (editingLessonId) {
         await teacherApi.updateLesson(activeCourse.id, editingLessonId, {
           title: newLessonTitle.trim(),
-          content: newLessonContent.trim() || undefined,
+          content: newLessonContent.trim(),
         });
       } else {
         await teacherApi.createLesson(activeCourse.id, {

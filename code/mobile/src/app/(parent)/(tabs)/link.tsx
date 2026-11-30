@@ -25,6 +25,7 @@ import {
   EmptyView,
   KeyboardSafeView,
   PrimaryButton,
+  UserAvatar,
   usePalette,
 } from '@/components/ui/mobile-ui';
 
@@ -201,11 +202,13 @@ export default function ParentLinkStudentScreen() {
           <View style={{ gap: 10 }}>
             {linked.map((entry) => (
               <Card key={entry.student.id} style={styles.childRow}>
-                <View style={[styles.avatar, { backgroundColor: p.indigoSoft }]}>
-                  <Text style={{ color: p.indigo, fontSize: 18, fontWeight: '800' }}>
-                    {entry.student.fullName.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
+                <UserAvatar
+                  uri={entry.student.avatarUrl}
+                  name={entry.student.fullName}
+                  size={46}
+                  bgColor={p.indigoSoft}
+                  textColor={p.indigo}
+                />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text style={{ fontSize: 15, fontWeight: '800', color: p.text }}>
                     {entry.student.fullName}

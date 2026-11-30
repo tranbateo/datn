@@ -213,8 +213,8 @@ export default function StudentHomeScreen() {
         <View style={styles.topRow}>
           <TouchableOpacity onPress={() => router.push('/(student)/(tabs)/profile')}>
             <UserAvatar
-              uri={profile?.avatarUrl}
-              name={profile?.fullName}
+              uri={storedUser?.avatarUrl ?? profile?.avatarUrl}
+              name={storedUser?.fullName || profile?.fullName}
               size={44}
               bgColor={p.primary}
             />
@@ -224,7 +224,7 @@ export default function StudentHomeScreen() {
               {profile?.school?.name || 'AI Tutor Education'}
             </Text>
             <Text style={[styles.greeting, { color: p.text }]} numberOfLines={1}>
-              Chào, {profile?.fullName || 'Học sinh'}!
+              Chào, {storedUser?.fullName || profile?.fullName || 'Học sinh'}!
             </Text>
           </View>
           <ThemeToggleButton />

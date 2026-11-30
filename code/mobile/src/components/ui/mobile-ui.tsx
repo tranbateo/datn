@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { getApiBaseUrl } from '@/constants/api';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useThemeStore, type ThemePreference } from '@/store/themeStore';
 import type { NotificationItem, QuizAttemptDetail } from '@/services/mobile.services';
@@ -355,13 +356,26 @@ export function UserAvatar({
   textColor?: string;
 }) {
   const p = usePalette();
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   const initial = (name || 'U').trim().charAt(0).toUpperCase();
   const radius = size / 2;
 
-  if (uri && (uri.startsWith('http') || uri.startsWith('data:image/'))) {
+  const trimmed = (uri || '').trim();
+  const resolvedUri = trimmed
+    ? trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('data:image/')
+      ? trimmed
+      : trimmed.startsWith('/')
+        ? `${getApiBaseUrl()}${trimmed}`
+        : null
+    : null;
+
+  if (resolvedUri && failedUri !== resolvedUri) {
     return (
       <Image
-        source={{ uri }}
+        source={{ uri: resolvedUri }}
+        onError={() => setFailedUri(resolvedUri)}
         style={{
           width: size,
           height: size,

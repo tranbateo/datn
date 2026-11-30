@@ -59,9 +59,16 @@ export class ChatRagController {
     @Param('id') sessionId: string,
     @Body('content') content: string,
     @UploadedFile() image?: Express.Multer.File,
+    @Body('imageBase64') bodyImageBase64?: string,
   ) {
     const userId = req.user.id || req.user.userId;
-    return this.chatRagService.sendMessage(sessionId, content, image, userId);
+    return this.chatRagService.sendMessage(
+      sessionId,
+      content,
+      image,
+      userId,
+      bodyImageBase64,
+    );
   }
 
   @Post('session/:id/message-stream')
@@ -73,6 +80,7 @@ export class ChatRagController {
     @Body('content') content: string,
     @Res() res: Response,
     @UploadedFile() image?: Express.Multer.File,
+    @Body('imageBase64') bodyImageBase64?: string,
   ) {
     const userId = req.user.id || req.user.userId;
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -91,6 +99,14 @@ export class ChatRagController {
     let imageBase64: string | undefined;
     if (image) {
       imageBase64 = `data:${image.mimetype};base64,${image.buffer.toString('base64')}`;
+    } else if (bodyImageBase64 && bodyImageBase64.trim()) {
+      const cleanB64 = bodyImageBase64.trim();
+      imageBase64 = cleanB64.startsWith('data:image/')
+        ? cleanB64.replace(
+            /^data:image\/jpg;base64,/i,
+            'data:image/jpeg;base64,',
+          )
+        : `data:image/jpeg;base64,${cleanB64}`;
     }
 
     try {

@@ -14,6 +14,7 @@ import {
   formatClassLabel,
   notificationsApi,
   teacherApi,
+  usersApi,
   type NotificationItem,
   type TeacherDashboardStats,
 } from '@/services/mobile.services';
@@ -41,7 +42,7 @@ interface TeacherDashSnapshot {
 export default function TeacherDashboardScreen() {
   const p = usePalette();
   const router = useRouter();
-  const { user } = useAuthStore();
+  const { user, updateUser } = useAuthStore();
   const cached = getCached<TeacherDashSnapshot>(TEACHER_DASH_CACHE_KEY);
 
   const [stats, setStats] = useState<TeacherDashboardStats | null>(
@@ -69,10 +70,14 @@ export default function TeacherDashboardScreen() {
       }
     }
     try {
-      const [statsRes, notifsRes] = await Promise.all([
+      const [statsRes, notifsRes, profileRes] = await Promise.all([
         teacherApi.getDashboardStats(),
         notificationsApi.list().catch(() => []),
+        usersApi.getProfile().catch(() => null),
       ]);
+      if (profileRes) {
+        void updateUser(profileRes);
+      }
       const safeNotifs = Array.isArray(notifsRes) ? notifsRes : [];
       setStats(statsRes);
       setNotifications(safeNotifs);
@@ -91,7 +96,7 @@ export default function TeacherDashboardScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [updateUser]);
 
   useFocusEffect(
     useCallback(() => {
@@ -161,7 +166,7 @@ export default function TeacherDashboardScreen() {
         <View style={styles.topRow}>
           <TouchableOpacity onPress={() => router.push('/(teacher)/(tabs)/settings')}>
             <UserAvatar
-              uri={user?.avatarUrl}
+              uri={user?.avatarUrl || stats?.teacherProfile?.avatarUrl}
               name={stats?.teacherProfile?.fullName || user?.fullName}
               size={44}
               bgColor={p.emerald}

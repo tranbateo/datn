@@ -9,6 +9,14 @@ import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma, Role } from '@prisma/client';
 
+interface CoursePayload {
+  title?: string;
+  description?: string;
+  grade?: number;
+  subjectId?: string;
+  subject?: { connect?: { id?: string } };
+}
+
 interface UserContext {
   id: string;
   role: Role;
@@ -84,7 +92,7 @@ export class CoursesService {
     };
   }
 
-  async create(data: any, user: UserContext) {
+  async create(data: CoursePayload, user: UserContext) {
     const subjectId = data.subjectId || data.subject?.connect?.id;
     if (data.grade && subjectId) {
       const subject = await this.prisma.subject.findUnique({
@@ -98,7 +106,7 @@ export class CoursesService {
     }
 
     const createData: Prisma.CourseCreateInput = {
-      title: data.title,
+      title: data.title || '',
       description: data.description,
       grade: data.grade,
       teacher: { connect: { id: user.id } },
@@ -378,7 +386,7 @@ export class CoursesService {
     };
   }
 
-  async update(id: string, data: any, user: UserContext) {
+  async update(id: string, data: CoursePayload, user: UserContext) {
     const course = await this.findOne(id, user);
     if (user.role === Role.TEACHER && course.teacherId !== user.id) {
       throw new ForbiddenException(
@@ -527,11 +535,19 @@ export class CoursesService {
       throw new NotFoundException('Không tìm thấy chương bài giảng.');
     }
 
+    if (dto.title !== undefined && !dto.title.trim()) {
+      throw new BadRequestException(
+        'Tên chương / bài giảng không được để trống.',
+      );
+    }
+
     return this.prisma.lesson.update({
       where: { id: lessonId },
       data: {
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
-        ...(dto.content !== undefined ? { content: dto.content.trim() } : {}),
+        ...(dto.content !== undefined
+          ? { content: dto.content.trim() || null }
+          : {}),
         ...(dto.videoUrl !== undefined
           ? { videoUrl: dto.videoUrl.trim() || null }
           : {}),

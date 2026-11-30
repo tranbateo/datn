@@ -247,6 +247,7 @@ export class TeacherService {
         fullName: scope.teacher.fullName || 'Giáo viên',
         studentCode: scope.teacher.studentCode || '',
         email: scope.teacher.email || '',
+        avatarUrl: scope.teacher.avatarUrl || null,
         primarySubjects,
       },
       totalStudents,
@@ -422,7 +423,7 @@ export class TeacherService {
           })
         : [];
 
-    const result: any[] = [];
+    const result: Array<Record<string, unknown>> = [];
     studentsMap.forEach((info, studentId) => {
       const u = info.user;
       // GVCN sees all subjects' attempts; GVBM sees their assigned subjects' attempts
@@ -936,7 +937,7 @@ export class TeacherService {
           typeof q.options === 'string'
             ? (() => {
                 try {
-                  return JSON.parse(q.options);
+                  return JSON.parse(q.options) as unknown[];
                 } catch {
                   return [];
                 }

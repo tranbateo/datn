@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   RefreshControl,
   ScrollView,
@@ -19,6 +20,7 @@ import {
   parentApi,
   usersApi,
 } from '@/services/mobile.services';
+import { invalidateCache } from '@/lib/ttl-cache';
 import { useAuthStore, type MobileUser } from '@/store/authStore';
 import {
   ADAPTIVE_CONTENT_STYLE,
@@ -117,11 +119,14 @@ export default function StudentProfileScreen() {
     try {
       const updated = await usersApi.updateProfile({
         fullName: fullName.trim(),
-        phone: phone.trim() || undefined,
+        phone: phone.trim(),
         ...(changedPassword ? { password: newPassword.trim() } : {}),
       });
       setProfile((prev) => (prev ? { ...prev, ...updated } : updated));
+      setFullName(updated.fullName || '');
+      setPhone(updated.phone || '');
       void updateUser(updated);
+      invalidateCache('student:');
       setNewPassword('');
       setConfirmPassword('');
       if (changedPassword) {
@@ -165,20 +170,31 @@ export default function StudentProfileScreen() {
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.7,
+      quality: 0.35,
+      base64: true,
     });
     if (res.canceled || !res.assets?.[0]) return;
 
+    const asset = res.assets[0];
+    if (asset.base64 && asset.base64.length > 5_500_000) {
+      Alert.alert(
+        'Ảnh quá lớn',
+        'Vui lòng chọn ảnh có dung lượng nhỏ hơn 4MB để làm ảnh đại diện.',
+      );
+      return;
+    }
+
     setUploadingAvatar(true);
     try {
-      const asset = res.assets[0];
       const updated = await usersApi.uploadAvatar(
         asset.uri,
         asset.fileName || 'avatar.jpg',
         asset.mimeType || 'image/jpeg',
+        asset.base64 || null,
       );
       setProfile((prev) => (prev ? { ...prev, ...updated } : updated));
       void updateUser(updated);
+      invalidateCache('student:');
       Alert.alert('Thành công', 'Đã cập nhật ảnh đại diện mới!');
     } catch (err: unknown) {
       Alert.alert('Lỗi', err instanceof Error ? err.message : 'Không thể tải ảnh đại diện.');
@@ -260,6 +276,23 @@ export default function StudentProfileScreen() {
               size={62}
               bgColor={p.primary}
             />
+            {uploadingAvatar ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  borderRadius: 31,
+                  backgroundColor: 'rgba(15, 23, 42, 0.45)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              </View>
+            ) : null}
             <View
               style={{
                 position: 'absolute',
