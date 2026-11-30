@@ -381,87 +381,92 @@ export default function TakeQuizPage() {
     return true;
   });
 
+  const unansweredCount = Math.max(0, totalQuestionCount - answeredCount);
+  const progressPercent =
+    totalQuestionCount > 0
+      ? Math.round((answeredCount / totalQuestionCount) * 100)
+      : 0;
+
+  const handleJumpToQuestion = (targetQuestionId: string) => {
+    const scrollToTarget = () => {
+      const el = document.getElementById(`question-card-${targetQuestionId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    };
+    if (result && filterMode !== "all") {
+      setFilterMode("all");
+      setTimeout(scrollToTarget, 60);
+    } else {
+      scrollToTarget();
+    }
+  };
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-in fade-in duration-500 pb-24 md:pb-8">
-      {/* Banner Cảnh báo Chế độ Phòng thi Nghiêm ngặt khi đang làm bài */}
-      {!result && (
-        <div className="mb-4 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-start gap-3 text-amber-800 dark:text-amber-300">
-          <ShieldAlert className="w-5 h-5 flex-shrink-0 mt-0.5 text-amber-600" />
-          <div className="text-xs sm:text-sm">
-            <span className="font-bold">
-              Chế độ phòng thi nghiêm ngặt đang bật:
-            </span>{" "}
-            Học sinh không thể thoát ra ngoài hoặc chuyển tab khi đang làm bài.
-            Nếu bấm thoát hoặc rời khỏi trang, hệ thống sẽ{" "}
-            <span className="font-bold underline">
-              kết thúc luôn bài thi ngay lập tức
-            </span>{" "}
-            và chấm điểm toàn bộ câu trả lời hiện tại!
-          </div>
-        </div>
-      )}
-
-      {/* Thông báo nếu bài thi bị kết thúc tự động do thoát sớm / hết giờ */}
-      {exitTerminationNotice && (
-        <div className="mb-6 p-4 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 flex items-center gap-3 text-red-700 dark:text-red-300 font-semibold text-sm">
-          <AlertTriangle className="w-5 h-5 flex-shrink-0 text-red-600" />
-          <span>{exitTerminationNotice}</span>
-        </div>
-      )}
-
-      {/* Header Đề thi (cuộn tự nhiên, không che mất nội dung câu hỏi) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4 bg-white dark:bg-gray-900 p-4 sm:p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-800">
-        <div>
-          {result ? (
-            <Link
-              href={APP_ROUTES.PRACTICE}
-              className="inline-flex items-center text-sm font-semibold text-indigo-600 hover:underline mb-2 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4 mr-1" /> Quay về Kho đề & Lịch sử đã làm
-            </Link>
-          ) : (
-            <button
-              onClick={handleExitDuringExam}
-              disabled={submitting}
-              className="inline-flex items-center text-xs sm:text-sm font-bold text-red-600 hover:text-red-700 mb-2 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4 mr-1" /> Thoát phòng thi (Kết thúc & Chấm điểm luôn)
-            </button>
-          )}
-          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
-            {quiz.title}
-          </h1>
-          <p className="text-xs text-gray-500 mt-1">
-            Đã trả lời:{" "}
-            <span className="font-bold text-indigo-600">
-              {answeredCount}/{totalQuestionCount}
-            </span>{" "}
-            câu hỏi
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto animate-in fade-in duration-500 pb-24 md:pb-10">
+      <div className="flex flex-col lg:flex-row lg:items-start gap-6">
+        {/* CỘT TRÁI: Nội dung đề thi & câu hỏi (100% thông thoáng, không bị che) */}
+        <div className="flex-1 min-w-0 order-2 lg:order-1">
+          {/* Banner Cảnh báo Chế độ Phòng thi Nghiêm ngặt khi đang làm bài */}
           {!result && (
-            <button
-              onClick={handleManualSubmit}
-              disabled={submitting}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm shadow-md transition-all disabled:opacity-50"
-            >
-              {submitting ? "Đang chấm..." : "Nộp bài ngay"}
-            </button>
+            <div className="mb-4 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-start gap-3 text-amber-800 dark:text-amber-300">
+              <ShieldAlert className="w-5 h-5 flex-shrink-0 mt-0.5 text-amber-600" />
+              <div className="text-xs sm:text-sm">
+                <span className="font-bold">
+                  Chế độ phòng thi nghiêm ngặt đang bật:
+                </span>{" "}
+                Học sinh không thể thoát ra ngoài hoặc chuyển tab khi đang làm bài.
+                Nếu bấm thoát hoặc rời khỏi trang, hệ thống sẽ{" "}
+                <span className="font-bold underline">
+                  kết thúc luôn bài thi ngay lập tức
+                </span>{" "}
+                và chấm điểm toàn bộ câu trả lời hiện tại!
+              </div>
+            </div>
           )}
-          <div
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-mono text-lg sm:text-xl font-bold ${
-              timeLeft < 60 && !result
-                ? "bg-red-100 text-red-600 animate-pulse"
-                : "bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400"
-            }`}
-          >
-            <Clock className="w-5 h-5" />
-            {result ? "ĐÃ KẾT THÚC" : formatTime(timeLeft)}
+
+          {/* Thông báo nếu bài thi bị kết thúc tự động do thoát sớm / hết giờ */}
+          {exitTerminationNotice && (
+            <div className="mb-6 p-4 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 flex items-center gap-3 text-red-700 dark:text-red-300 font-semibold text-sm">
+              <AlertTriangle className="w-5 h-5 flex-shrink-0 text-red-600" />
+              <span>{exitTerminationNotice}</span>
+            </div>
+          )}
+
+          {/* Header Đề thi (cuộn tự nhiên, không che mất nội dung câu hỏi) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4 bg-white dark:bg-gray-900 p-4 sm:p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-800">
+            <div>
+              {result ? (
+                <Link
+                  href={APP_ROUTES.PRACTICE}
+                  className="inline-flex items-center text-sm font-semibold text-indigo-600 hover:underline mb-2 transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4 mr-1" /> Quay về Kho đề & Lịch sử đã làm
+                </Link>
+              ) : (
+                <button
+                  onClick={handleExitDuringExam}
+                  disabled={submitting}
+                  className="inline-flex items-center text-xs sm:text-sm font-bold text-red-600 hover:text-red-700 mb-2 transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4 mr-1" /> Thoát phòng thi (Kết thúc & Chấm điểm luôn)
+                </button>
+              )}
+              <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
+                {quiz.title}
+              </h1>
+              <p className="text-xs text-gray-500 mt-1">
+                Đã trả lời:{" "}
+                <span className="font-bold text-indigo-600">
+                  {answeredCount}/{totalQuestionCount}
+                </span>{" "}
+                câu hỏi • Chưa làm:{" "}
+                <span className="font-bold text-gray-700 dark:text-gray-300">
+                  {unansweredCount}
+                </span>
+              </p>
+            </div>
           </div>
-        </div>
-      </div>
 
       {/* Thẻ Tổng kết Kết quả & Bộ lọc Câu Sai cần sửa */}
       {result && (
@@ -580,7 +585,8 @@ export default function TakeQuizPage() {
           return (
             <div
               key={q.id}
-              className={`bg-white dark:bg-gray-900 rounded-3xl p-6 shadow-sm border-2 transition-all ${
+              id={`question-card-${q.id}`}
+              className={`scroll-mt-6 bg-white dark:bg-gray-900 rounded-3xl p-6 shadow-sm border-2 transition-all ${
                 result
                   ? isCorrect
                     ? "border-emerald-200 dark:border-emerald-800/60"
@@ -769,7 +775,7 @@ export default function TakeQuizPage() {
 
       {/* Nút Nộp bài dưới cùng hoặc điều hướng sau khi xem hết bài */}
       {!result ? (
-        <div className="mt-8 flex justify-end pb-12">
+        <div className="mt-8 flex justify-end">
           <button
             onClick={handleManualSubmit}
             disabled={submitting || timeLeft === 0}
@@ -799,33 +805,157 @@ export default function TakeQuizPage() {
           </button>
         </div>
       )}
-
-      {/* Thanh đồng hồ gọn gàng góc dưới phải khi đang làm bài (không che đề ở phía trên) */}
-      {!result && (
-        <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border border-gray-200 dark:border-gray-700 shadow-lg">
-          <div
-            className={`flex items-center gap-1.5 font-mono text-sm font-extrabold ${
-              timeLeft < 60
-                ? "text-red-600 animate-pulse"
-                : "text-indigo-600 dark:text-indigo-400"
-            }`}
-          >
-            <Clock className="w-4 h-4" />
-            <span>{formatTime(timeLeft)}</span>
-          </div>
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-            • {answeredCount}/{totalQuestionCount}
-          </span>
-          <button
-            type="button"
-            onClick={handleManualSubmit}
-            disabled={submitting || timeLeft === 0}
-            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50"
-          >
-            {submitting ? "Đang chấm..." : "Nộp bài"}
-          </button>
         </div>
-      )}
+
+        {/* CỘT PHẢI (Góc trên phải): Thời gian làm bài + Bảng danh sách câu đã làm / chưa làm */}
+        <aside className="w-full lg:w-72 xl:w-80 shrink-0 order-1 lg:order-2 lg:sticky lg:top-16">
+          <div className="bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-gray-200 dark:border-gray-800 space-y-4 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto">
+            {/* Đồng hồ đếm ngược / Trạng thái thi */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  {result ? "Trạng thái bài thi" : "Thời gian còn lại"}
+                </span>
+                {!result ? (
+                  <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                    {progressPercent}%
+                  </span>
+                ) : (
+                  <span
+                    className={`text-xs font-extrabold px-2 py-0.5 rounded-full ${
+                      result.normalizedScore >= 50
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                        : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                    }`}
+                  >
+                    {result.normalizedScore}/100đ
+                  </span>
+                )}
+              </div>
+
+              <div
+                className={`flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl font-mono text-2xl font-extrabold border ${
+                  result
+                    ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-base"
+                    : timeLeft < 60
+                      ? "bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-600 animate-pulse"
+                      : "bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300"
+                }`}
+              >
+                <Clock className="w-5 h-5 flex-shrink-0" />
+                <span>{result ? "ĐÃ KẾT THÚC" : formatTime(timeLeft)}</span>
+              </div>
+
+              {!result && (
+                <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                  <div
+                    className="h-full bg-indigo-600 rounded-full transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Chú thích Đã làm / Chưa làm (hoặc Đúng / Sai) */}
+            <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-extrabold text-gray-800 dark:text-gray-200">
+                  Danh sách câu hỏi ({totalQuestionCount})
+                </span>
+              </div>
+
+              {!result ? (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-indigo-700 dark:text-indigo-300">
+                    <span className="w-3 h-3 rounded bg-indigo-600 inline-block" />
+                    Đã làm ({answeredCount})
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-gray-500 dark:text-gray-400">
+                    <span className="w-3 h-3 rounded bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 inline-block" />
+                    Chưa làm ({unansweredCount})
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+                    <span className="w-3 h-3 rounded bg-emerald-600 inline-block" />
+                    Đúng ({result.score})
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-bold text-red-600 dark:text-red-400">
+                    <span className="w-3 h-3 rounded bg-red-500 inline-block" />
+                    Sai ({wrongCount})
+                  </span>
+                </div>
+              )}
+
+              {/* Lưới các ô số câu hỏi */}
+              <div className="grid grid-cols-5 sm:grid-cols-7 lg:grid-cols-5 gap-2">
+                {(quiz.questions || []).map((qItem, qIdx) => {
+                  const isAnswered =
+                    typeof answers[qItem.id] === "string" &&
+                    answers[qItem.id].trim().length > 0;
+                  const qrItem = result?.questionResults?.[qItem.id];
+
+                  let cellClass =
+                    "bg-gray-50 dark:bg-gray-800/80 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 font-medium hover:border-indigo-400 hover:text-indigo-600";
+                  let titleHint = `Câu ${qIdx + 1}: Chưa làm`;
+
+                  if (result) {
+                    if (qrItem?.isCorrect) {
+                      cellClass =
+                        "bg-emerald-600 text-white border-emerald-600 font-extrabold shadow-2xs hover:bg-emerald-700";
+                      titleHint = `Câu ${qIdx + 1}: Làm đúng`;
+                    } else {
+                      cellClass =
+                        "bg-red-500 text-white border-red-500 font-extrabold shadow-2xs hover:bg-red-600";
+                      titleHint = `Câu ${qIdx + 1}: Làm sai`;
+                    }
+                  } else if (isAnswered) {
+                    cellClass =
+                      "bg-indigo-600 text-white border-indigo-600 font-extrabold shadow-xs hover:bg-indigo-700";
+                    titleHint = `Câu ${qIdx + 1}: Đã làm`;
+                  }
+
+                  return (
+                    <button
+                      key={`nav-q-${qItem.id}`}
+                      type="button"
+                      title={titleHint}
+                      onClick={() => handleJumpToQuestion(qItem.id)}
+                      className={`h-9 rounded-xl border text-xs flex items-center justify-center transition-all cursor-pointer ${cellClass}`}
+                    >
+                      {qIdx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Nút Nộp bài / Điều hướng ngay trên bảng điều khiển góc phải */}
+            <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2">
+              {!result ? (
+                <button
+                  type="button"
+                  onClick={handleManualSubmit}
+                  disabled={submitting || timeLeft === 0}
+                  className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold text-sm shadow-md shadow-indigo-600/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {submitting ? "Đang chấm bài..." : "Nộp bài & Chấm điểm"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                  className="w-full py-2.5 px-4 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl font-bold text-xs transition-all cursor-pointer"
+                >
+                  ↑ Lên đầu trang
+                </button>
+              )}
+            </div>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
