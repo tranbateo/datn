@@ -9,8 +9,8 @@ Tài liệu này hướng dẫn quy trình **huấn luyện mô hình ngôn ng�
 | File | Mục đích |
 | :--- | :--- |
 | [`dataset_qwen3_ai_tutor_vn.jsonl`](./dataset_qwen3_ai_tutor_vn.jsonl) | Bộ dữ liệu chuẩn ChatML (**200 kịch bản sư phạm độc lập**, 100% sạch tiếng Việt/Anh, không LaTeX, không ký tự ngoại lai) bao phủ toàn diện **Khoa học Tự nhiên** (Toán, Vật lí, Hóa học, Sinh học, Tin học, Công nghệ) và **Khoa học Xã hội & Nhân văn** (Ngữ văn, Lịch sử & Địa lí, Tiếng Anh, Giáo dục công dân) từ Lớp 6 đến Lớp 9 theo **11 nhóm kỹ năng**: (1–7) 136 kịch bản nền tảng (lộ trình học tập, giải bài tập Tự nhiên/Xã hội, 32 chuyên đề bồi dưỡng HSG, Negative RAG & chống Prompt Injection, sinh quiz cơ bản); (8) 20 kịch bản **sinh đề lọc chặt theo chương** (`strictScope`) kèm công thức & từng bước giải chuẩn JSON; (9) 18 kịch bản **chấm bài tự luận trả JSON có cấu trúc** (`isCorrect`, `errorAnalysis`, `formulas`, `correctionSteps`, `rememberTip`); (10) 22 kịch bản **giải thích sâu câu làm sai** 4 phần chuẩn sư phạm (Vì sao sai → Công thức/Cấu trúc → Các bước giải → Mẹo nhớ & Ví dụ tương tự); (11) 4 kịch bản **hội thoại đa lượt** bám sát câu hỏi nối tiếp sau khi sửa lỗi. |
-| [`1_FineTune_Qwen3_8B_Colab_to_HuggingFace.ipynb`](./1_FineTune_Qwen3_8B_Colab_to_HuggingFace.ipynb) | Notebook chạy trên Google Colab (T4 GPU) để Fine-tune `unsloth/Qwen3-8B-unsloth-bnb-4bit` với chế độ `enable_thinking=False` (tắt `<think>` rườm rà giúp trả lời nhanh gấp 2–3 lần) và `train_on_responses_only` (chỉ tính hàm Loss trên phần trả lời của AI), vẽ biểu đồ `Training Loss` và đẩy thẳng file nén `GGUF (q4_k_m)` lên Hugging Face Hub. |
-| [`2_Run_Qwen3_8B_Server_on_Colab.ipynb`](./2_Run_Qwen3_8B_Server_on_Colab.ipynb) | Notebook chạy AI Server (`Qwen3-8B` + Embedding `BAAI/bge-m3`) với cấu hình tăng tốc phần cứng (`OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, Warm-up VRAM `keep_alive=24h`) và xuất đường link HTTPS công khai (`trycloudflare.com`) để gắn vào `code/backend/.env`. |
+| [`1_FineTune_Qwen3_8B_Colab_to_HuggingFace.ipynb`](./1_FineTune_Qwen3_8B_Colab_to_HuggingFace.ipynb) | Notebook chạy trên Google Colab (T4 GPU) để Fine-tune `unsloth/Qwen3-8B-unsloth-bnb-4bit` (`LoRA r=32, alpha=64, max_seq_length=4096, neftune_noise_alpha=5`) với chế độ `enable_thinking=False` và `train_on_responses_only` (chỉ tính hàm Loss trên phần trả lời của AI), vẽ biểu đồ `Training Loss` và đẩy thẳng tệp lượng tử hóa chất lượng cao `GGUF (q8_0)` (~99% độ chính xác FP16) lên Hugging Face Hub. |
+| [`2_Run_Qwen3_8B_Server_on_Colab.ipynb`](./2_Run_Qwen3_8B_Server_on_Colab.ipynb) | Notebook chạy AI Server (`Qwen3-8B Q8_0`, tự động fallback `Q4_K_M` + Embedding `BAAI/bge-m3`) với cấu hình tăng tốc phần cứng (`OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `num_ctx=8192`, Warm-up VRAM `keep_alive=24h`), tương thích **Adaptive Thinking** tại Backend và xuất đường link HTTPS công khai (`trycloudflare.com`) để gắn vào `code/backend/.env` hoặc Render. |
 
 ---
 
@@ -32,7 +32,7 @@ Tài liệu này hướng dẫn quy trình **huấn luyện mô hình ngôn ng�
 Mỗi khi bạn ngồi code hoặc khi đi thuyết trình bảo vệ Đồ án:
 1. Mở file [`2_Run_Qwen3_8B_Server_on_Colab.ipynb`](./2_Run_Qwen3_8B_Server_on_Colab.ipynb) trên Google Colab (chọn **T4 GPU**).
 2. Ở **Bước 2** của Notebook:
-   - Nếu đã train xong repo riêng trên Hugging Face, đặt `HF_GGUF_MODEL = "hf.co/<HF_USERNAME>/qwen3-8b-ai-tutor-vn:Q4_K_M"`.
+   - Nếu đã train xong repo riêng trên Hugging Face, đặt `HF_GGUF_MODEL = "hf.co/<HF_USERNAME>/qwen3-8b-ai-tutor-vn:Q8_0"` (tự động fallback về `Q4_K_M` nếu chưa đẩy bản `Q8_0`).
    - Nếu muốn chạy thử ngay lập tức trước khi train, script sẽ tự động dùng `qwen3:8b` và đóng gói cùng `Modelfile` tối ưu tốc độ.
 3. Chạy hết 3 ô lệnh. Ô thứ 3 sẽ in ra cấu hình `.env` có dạng:
    ```env
