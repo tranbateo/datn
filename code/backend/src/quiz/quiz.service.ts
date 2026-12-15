@@ -24,11 +24,15 @@ import {
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
 import {
+  buildQuestionCanonicalKey,
   buildRandomizedFullExamQuestions,
   calculateDurationFromQuestionCount,
+  cleanStackedQuestionTags,
   evaluateAndCorrectQuestion,
   extractCorrectionSteps,
   extractFormulasAndRules,
+  isCrossSubjectFormulaCorruption,
+  normalizeAndValidateLlmQuestion,
   normalizeVietnameseText,
 } from './quiz-random-generator.helper';
 
@@ -105,17 +109,16 @@ export class QuizService {
   private sanitizeQuizForStudent(quiz: any, user?: UserContext) {
     const mapQuestionMeta = (q: any, hideAnswer: boolean) => {
       const parsedOpts = this.parseOptionsArray(q.options);
+      const cleanedContent = cleanStackedQuestionTags(String(q.content || ''));
       const isEssay =
-        parsedOpts.length === 0 || String(q.content || '').includes('[Tự luận');
-      const difficulty = this.detectDifficultyFromContent(
-        String(q.content || ''),
-      );
+        parsedOpts.length === 0 || cleanedContent.includes('[Tự luận');
+      const difficulty = this.detectDifficultyFromContent(cleanedContent);
 
       if (hideAnswer) {
         return {
           id: q.id,
           quizId: q.quizId,
-          content: q.content,
+          content: cleanedContent,
           options: parsedOpts,
           questionType: isEssay ? 'ESSAY' : 'MULTIPLE_CHOICE',
           difficulty,
@@ -124,6 +127,7 @@ export class QuizService {
 
       return {
         ...q,
+        content: cleanedContent,
         options: parsedOpts,
         questionType: isEssay ? 'ESSAY' : 'MULTIPLE_CHOICE',
         difficulty,
@@ -424,21 +428,27 @@ export class QuizService {
       }
       const parsed = JSON.parse(rawContent);
       if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter(
-          (item) =>
-            item && typeof item.content === 'string' && item.correctOption,
-        )
-        .map((item) => ({
-          content: String(item.content),
-          options: Array.isArray(item.options)
-            ? item.options.map((o: any) => String(o))
-            : [],
-          correctOption: String(item.correctOption),
-          explanation: String(
-            item.explanation || 'Giải thích theo tài liệu môn học.',
-          ),
-        }));
+      const seenKeys = new Set<string>();
+      const validItems: {
+        content: string;
+        options: string[];
+        correctOption: string;
+        explanation: string;
+      }[] = [];
+
+      for (const rawItem of parsed) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const normalized = normalizeAndValidateLlmQuestion(
+          rawItem as Record<string, unknown>,
+        );
+        if (!normalized) continue;
+        const key = buildQuestionCanonicalKey(normalized.content);
+        if (!key || seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        validItems.push(normalized);
+      }
+
+      return validItems;
     } catch {
       return [];
     }
@@ -544,28 +554,44 @@ export class QuizService {
       }
     }
 
-    const existingQuestions = await this.prisma.quizQuestion.findMany({
+    // Ưu tiên lấy câu hỏi gốc do Giáo viên / Hệ thống chuẩn tạo (tránh nhân bản vòng lặp từ các "Đề ngẫu nhiên #...")
+    let existingQuestions = await this.prisma.quizQuestion.findMany({
       where: {
         quiz: {
           ...(subjectId ? { subjectId } : { grade }),
           status: { in: ['PUBLISHED', 'ASSIGNED'] },
+          NOT: { title: { startsWith: 'Đề ngẫu nhiên #' } },
           ...(schoolId ? { OR: [{ schoolId }, { schoolId: null }] } : {}),
         },
       },
       take: 100,
     });
 
+    if (existingQuestions.length < 5) {
+      existingQuestions = await this.prisma.quizQuestion.findMany({
+        where: {
+          quiz: {
+            ...(subjectId ? { subjectId } : { grade }),
+            status: { in: ['PUBLISHED', 'ASSIGNED'] },
+            ...(schoolId ? { OR: [{ schoolId }, { schoolId: null }] } : {}),
+          },
+        },
+        take: 100,
+      });
+    }
+
     const seedQuestions = existingQuestions
-      .map((q) => {
-        const opts = this.parseOptionsArray(q.options);
-        return {
+      .map((q) =>
+        normalizeAndValidateLlmQuestion({
           content: q.content,
-          options: opts,
+          options: this.parseOptionsArray(q.options),
           correctOption: q.correctOption,
           explanation: q.explanation || '',
-        };
-      })
-      .filter((q) => q.options.length >= 2);
+        }),
+      )
+      .filter(
+        (q): q is NonNullable<typeof q> => q !== null && q.options.length >= 2,
+      );
 
     const selectedChapterTitles = selectedLessons.map((l) => l.title);
     const scopeTopicLabel = isScoped
@@ -903,6 +929,7 @@ export class QuizService {
         questionContent: params.questionContent,
         explanation: `${params.referenceExplanation || ''}\n${rawCorrection}`,
         correctOption: params.referenceAnswer,
+        subjectName: params.subjectName,
       });
       const formulas =
         aiFormulas.length > 0 ? aiFormulas : fallbackFormulaInfo.formulas;
@@ -1065,12 +1092,14 @@ export class QuizService {
         null;
 
       const parsedOptions = this.parseOptionsArray(question.options);
+      const cleanedContent = cleanStackedQuestionTags(question.content);
       let evalResult = evaluateAndCorrectQuestion({
-        questionContent: question.content,
+        questionContent: cleanedContent,
         options: parsedOptions,
         correctOption: question.correctOption,
         explanation: question.explanation,
         userAnswer: rawUserAnswer,
+        subjectName,
       });
 
       // Nếu là câu Tự luận và học sinh có trả lời -> dùng AI chấm ngữ nghĩa, phân tích lỗi sai & hướng dẫn sửa bài
@@ -1078,7 +1107,7 @@ export class QuizService {
         const aiGrade = await this.gradeEssayWithAi({
           subjectName,
           grade: quiz.grade,
-          questionContent: question.content,
+          questionContent: cleanedContent,
           referenceAnswer: question.correctOption,
           referenceExplanation: question.explanation,
           studentAnswer: rawUserAnswer,
@@ -1103,9 +1132,9 @@ export class QuizService {
       questionResults.push({
         questionNumber: idx + 1,
         questionId: question.id,
-        questionContent: question.content,
+        questionContent: cleanedContent,
         questionType: evalResult.questionType,
-        difficulty: this.detectDifficultyFromContent(question.content),
+        difficulty: this.detectDifficultyFromContent(cleanedContent),
         options: parsedOptions,
         selectedOption: rawUserAnswer,
         correctOption: question.correctOption,
@@ -1328,18 +1357,21 @@ export class QuizService {
     }
 
     // Reconstruct or enrich questionResults for every question in the quiz
+    const subjectName = attempt.quiz?.subject?.name || 'Tổng hợp';
     let rawCorrectCount = 0;
     const questionResults = (attempt.quiz?.questions || []).map((q, idx) => {
       const stored = rawStoredAnswers.find((a) => a.questionId === q.id);
       const userAnswer = stored?.selectedOption ?? stored?.textAnswer ?? null;
       const parsedOptions = this.parseOptionsArray(q.options);
+      const cleanedContent = cleanStackedQuestionTags(q.content);
 
       const evalResult = evaluateAndCorrectQuestion({
-        questionContent: q.content,
+        questionContent: cleanedContent,
         options: parsedOptions,
         correctOption: q.correctOption,
         explanation: q.explanation,
-        userAnswer,
+        userAnswer: typeof userAnswer === 'string' ? userAnswer : null,
+        subjectName,
       });
 
       const isCorrect =
@@ -1349,12 +1381,45 @@ export class QuizService {
 
       if (isCorrect) rawCorrectCount++;
 
+      // Tự động lọc và chữa lành công thức/mẹo bị nhận nhầm chéo môn ở các bài làm cũ (vd: "Quá khứ đơn" trên câu Toán Pythagore)
+      const safeStoredFormulas = Array.isArray(stored?.formulas)
+        ? stored.formulas
+            .map((f: unknown) => String(f || '').trim())
+            .filter(
+              (f: string) =>
+                Boolean(f) &&
+                !isCrossSubjectFormulaCorruption(
+                  f,
+                  subjectName,
+                  cleanedContent,
+                ),
+            )
+        : [];
+      const resolvedFormulas =
+        safeStoredFormulas.length > 0
+          ? safeStoredFormulas
+          : evalResult.formulas;
+
+      const rawStoredTip: string =
+        typeof stored?.rememberTip === 'string'
+          ? String(stored.rememberTip).trim()
+          : '';
+      const resolvedRememberTip =
+        rawStoredTip &&
+        !isCrossSubjectFormulaCorruption(
+          rawStoredTip,
+          subjectName,
+          cleanedContent,
+        )
+          ? rawStoredTip
+          : evalResult.rememberTip;
+
       return {
         questionNumber: idx + 1,
         questionId: q.id,
-        questionContent: q.content,
+        questionContent: cleanedContent,
         questionType: evalResult.questionType,
-        difficulty: this.detectDifficultyFromContent(q.content),
+        difficulty: this.detectDifficultyFromContent(cleanedContent),
         options: parsedOptions,
         selectedOption: userAnswer,
         correctOption: q.correctOption,
@@ -1365,20 +1430,14 @@ export class QuizService {
         correction: isCorrect
           ? null
           : stored?.correction || evalResult.correction,
-        formulas: isCorrect
-          ? []
-          : Array.isArray(stored?.formulas) && stored.formulas.length > 0
-            ? stored.formulas
-            : evalResult.formulas,
+        formulas: isCorrect ? [] : resolvedFormulas,
         correctionSteps: isCorrect
           ? []
           : Array.isArray(stored?.correctionSteps) &&
               stored.correctionSteps.length > 0
             ? stored.correctionSteps
             : evalResult.correctionSteps,
-        rememberTip: isCorrect
-          ? null
-          : stored?.rememberTip || evalResult.rememberTip,
+        rememberTip: isCorrect ? null : resolvedRememberTip,
         explanation: isCorrect ? null : q.explanation,
       };
     });
@@ -1448,25 +1507,44 @@ export class QuizService {
       });
 
       const lessons = courses.flatMap((c) => c.lessons);
-      const existingQuestions = await this.prisma.quizQuestion.findMany({
+      let existingQuestions = await this.prisma.quizQuestion.findMany({
         where: {
           quiz: {
             ...(resolvedSubjectId
               ? { subjectId: resolvedSubjectId }
               : { grade: resolvedGrade }),
+            NOT: { title: { startsWith: 'Đề ngẫu nhiên #' } },
           },
         },
         take: 60,
       });
 
+      if (existingQuestions.length < 5) {
+        existingQuestions = await this.prisma.quizQuestion.findMany({
+          where: {
+            quiz: {
+              ...(resolvedSubjectId
+                ? { subjectId: resolvedSubjectId }
+                : { grade: resolvedGrade }),
+            },
+          },
+          take: 60,
+        });
+      }
+
       const seedQuestions = existingQuestions
-        .map((q) => ({
-          content: q.content,
-          options: this.parseOptionsArray(q.options),
-          correctOption: q.correctOption,
-          explanation: q.explanation || '',
-        }))
-        .filter((q) => q.options.length >= 2);
+        .map((q) =>
+          normalizeAndValidateLlmQuestion({
+            content: q.content,
+            options: this.parseOptionsArray(q.options),
+            correctOption: q.correctOption,
+            explanation: q.explanation || '',
+          }),
+        )
+        .filter(
+          (q): q is NonNullable<typeof q> =>
+            q !== null && q.options.length >= 2,
+        );
 
       const liveAiQuestions = await this.generateFreshQuestionsViaLlm({
         subjectName: resolvedSubjectName,
@@ -1480,8 +1558,10 @@ export class QuizService {
         subjectName: resolvedSubjectName,
         grade: resolvedGrade,
         numQuestions: targetCount,
-        seedQuestions: [...liveAiQuestions, ...seedQuestions],
+        priorityAiQuestions: liveAiQuestions,
+        seedQuestions,
         lessons,
+        topic: topic || undefined,
       });
     }
 
@@ -1535,7 +1615,51 @@ Yêu cầu định dạng đầu ra phải là JSON thuần túy theo cấu trú
       if (firstBracket !== -1 && lastBracket > firstBracket) {
         rawContent = rawContent.substring(firstBracket, lastBracket + 1);
       }
-      return JSON.parse(rawContent.trim()) as Record<string, unknown>[];
+      const parsedShort = JSON.parse(rawContent.trim());
+      if (Array.isArray(parsedShort)) {
+        const seenKeys = new Set<string>();
+        const validatedShort: ReturnType<
+          typeof buildRandomizedFullExamQuestions
+        > = [];
+        for (const item of parsedShort) {
+          if (!item || typeof item !== 'object') continue;
+          const norm = normalizeAndValidateLlmQuestion(
+            item as Record<string, unknown>,
+          );
+          if (!norm) continue;
+          const key = buildQuestionCanonicalKey(norm.content);
+          if (!key || seenKeys.has(key)) continue;
+          seenKeys.add(key);
+          validatedShort.push({
+            ...norm,
+            questionType:
+              norm.options.length === 0 ? 'ESSAY' : 'MULTIPLE_CHOICE',
+            difficulty: this.detectDifficultyFromContent(norm.content),
+          });
+        }
+        if (validatedShort.length >= targetCount) {
+          return validatedShort.slice(0, targetCount);
+        }
+        if (validatedShort.length > 0) {
+          return buildRandomizedFullExamQuestions({
+            subjectName: resolvedSubjectName,
+            grade: resolvedGrade,
+            numQuestions: targetCount,
+            priorityAiQuestions: validatedShort,
+            seedQuestions: [],
+            lessons: [],
+            topic: topic || undefined,
+          });
+        }
+      }
+      return buildRandomizedFullExamQuestions({
+        subjectName: resolvedSubjectName,
+        grade: resolvedGrade,
+        numQuestions: targetCount,
+        seedQuestions: [],
+        lessons: [],
+        topic: topic || undefined,
+      });
     } catch {
       return buildRandomizedFullExamQuestions({
         subjectName: resolvedSubjectName,

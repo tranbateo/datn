@@ -16,6 +16,11 @@ import {
   hashPasswordWithPepper,
   notifyLinkedParentsOfPasswordReset,
 } from '../common/password-reset.util';
+import {
+  buildQuestionCanonicalKey,
+  cleanStackedQuestionTags,
+  normalizeAndValidateLlmQuestion,
+} from '../quiz/quiz-random-generator.helper';
 
 @Injectable()
 export class TeacherService {
@@ -573,7 +578,7 @@ export class TeacherService {
       quizId: q.quiz?.id,
       quizTitle: q.quiz?.title,
       quizStatus: q.quiz?.status || 'DRAFT',
-      stem: q.content,
+      stem: cleanStackedQuestionTags(q.content),
       options: q.options,
       correctOption: q.correctOption,
       explanation: q.explanation,
@@ -849,17 +854,57 @@ export class TeacherService {
       }
     }
 
-    const created: any = await this.prisma.quizQuestion.createMany({
-      data: dtos.map((dto) => ({
-        quizId: dto.quizId,
-        content: dto.content,
-        options:
-          typeof dto.options === 'string'
-            ? dto.options
-            : JSON.stringify(dto.options),
+    const seenCreateKeys = new Set<string>();
+    const normalizedToCreate: Array<{
+      quizId: string;
+      content: string;
+      options: string;
+      correctOption: string;
+      explanation: string | undefined;
+    }> = [];
+
+    for (const dto of dtos) {
+      let parsedOpts: string[] = [];
+      if (Array.isArray(dto.options)) {
+        parsedOpts = dto.options.map((o) => String(o));
+      } else if (typeof dto.options === 'string') {
+        try {
+          const parsed = JSON.parse(dto.options);
+          parsedOpts = Array.isArray(parsed)
+            ? parsed.map((o) => String(o))
+            : [];
+        } catch {
+          parsedOpts = [];
+        }
+      }
+
+      const cleanedContent = cleanStackedQuestionTags(dto.content);
+      const dedupeKey = `${dto.quizId}::${buildQuestionCanonicalKey(cleanedContent)}`;
+      if (seenCreateKeys.has(dedupeKey)) continue;
+      seenCreateKeys.add(dedupeKey);
+
+      const validated = normalizeAndValidateLlmQuestion({
+        content: cleanedContent,
+        options: parsedOpts,
         correctOption: dto.correctOption,
         explanation: dto.explanation,
-      })),
+      });
+
+      normalizedToCreate.push({
+        quizId: dto.quizId,
+        content: validated ? validated.content : cleanedContent,
+        options: JSON.stringify(validated ? validated.options : parsedOpts),
+        correctOption: validated ? validated.correctOption : dto.correctOption,
+        explanation: validated ? validated.explanation : dto.explanation,
+      });
+    }
+
+    if (normalizedToCreate.length === 0) {
+      return { count: 0 };
+    }
+
+    const created: any = await this.prisma.quizQuestion.createMany({
+      data: normalizedToCreate,
     });
     return { count: created.count };
   }
@@ -932,7 +977,7 @@ export class TeacherService {
       subject: quiz.subject,
       questions: quiz.questions.map((q) => ({
         id: q.id,
-        content: q.content,
+        content: cleanStackedQuestionTags(q.content),
         options:
           typeof q.options === 'string'
             ? (() => {
@@ -1065,18 +1110,58 @@ export class TeacherService {
       });
 
       if (data.questions && data.questions.length > 0) {
-        await tx.quizQuestion.createMany({
-          data: data.questions.map((q) => ({
-            quizId: quiz.id,
-            content: q.content,
-            options:
-              typeof q.options === 'string'
-                ? q.options
-                : JSON.stringify(q.options),
+        const seenKeys = new Set<string>();
+        const cleanedQuestions: Array<{
+          quizId: string;
+          content: string;
+          options: string;
+          correctOption: string;
+          explanation: string;
+        }> = [];
+
+        for (const q of data.questions) {
+          let parsedOpts: string[] = [];
+          if (Array.isArray(q.options)) {
+            parsedOpts = q.options.map((o) => String(o));
+          } else if (typeof q.options === 'string') {
+            try {
+              const parsed = JSON.parse(q.options);
+              parsedOpts = Array.isArray(parsed)
+                ? parsed.map((o) => String(o))
+                : [];
+            } catch {
+              parsedOpts = [];
+            }
+          }
+
+          const cleanedContent = cleanStackedQuestionTags(q.content);
+          const key = buildQuestionCanonicalKey(cleanedContent);
+          if (key && seenKeys.has(key)) continue;
+          if (key) seenKeys.add(key);
+
+          const validated = normalizeAndValidateLlmQuestion({
+            content: cleanedContent,
+            options: parsedOpts,
             correctOption: q.correctOption,
             explanation: q.explanation,
-          })),
-        });
+          });
+
+          cleanedQuestions.push({
+            quizId: quiz.id,
+            content: validated ? validated.content : cleanedContent,
+            options: JSON.stringify(validated ? validated.options : parsedOpts),
+            correctOption: validated
+              ? validated.correctOption
+              : q.correctOption,
+            explanation: validated ? validated.explanation : q.explanation,
+          });
+        }
+
+        if (cleanedQuestions.length > 0) {
+          await tx.quizQuestion.createMany({
+            data: cleanedQuestions,
+          });
+        }
       }
 
       return quiz;
