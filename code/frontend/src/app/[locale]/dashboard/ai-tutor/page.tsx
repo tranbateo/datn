@@ -559,6 +559,7 @@ function AITutorContent() {
   const initialSubjectName = searchParams.get("subjectName");
   const initialGrade = searchParams.get("grade");
   const initialDocName = searchParams.get("docName");
+  const initialDocumentId = searchParams.get("documentId");
   const initialAutoAsk = searchParams.get("autoAsk") === "1";
   const initialAskNonce = searchParams.get("askNonce") || "";
   const initialPrefill = searchParams.get("prefill") || "";
@@ -582,6 +583,14 @@ function AITutorContent() {
     name: string;
     grade?: number | null;
   } | null>(null);
+  const [pinnedDoc, setPinnedDoc] = useState<{
+    id?: string;
+    fileName: string;
+  } | null>(() =>
+    initialDocName
+      ? { id: initialDocumentId || undefined, fileName: initialDocName }
+      : null,
+  );
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const [feedbackMsgId, setFeedbackMsgId] = useState<string | null>(null);
@@ -679,6 +688,7 @@ function AITutorContent() {
           body: JSON.stringify({
             content: userMessage.content,
             role: "user",
+            ...(pinnedDoc?.id ? { documentId: pinnedDoc.id } : {}),
           }),
         },
       );
@@ -760,10 +770,10 @@ function AITutorContent() {
     }
   };
 
-  // Tự động khởi tạo phiên Gia sư AI gắn đúng môn học & tự động gửi câu hỏi sâu nếu đi từ câu làm sai trong đề thi
+  // Tự động khởi tạo phiên Gia sư AI gắn đúng môn học & tài liệu PDF (hoặc tự động gửi câu hỏi sâu nếu đi từ câu làm sai trong đề thi)
   useEffect(() => {
-    if (!initialSubjectId && !initialAutoAsk) return;
-    const initKey = `${initialSubjectId || ""}_${initialDocName || ""}_${initialAutoAsk ? initialAskNonce || "auto" : ""}`;
+    if (!initialSubjectId && !initialAutoAsk && !initialDocName) return;
+    const initKey = `${initialSubjectId || ""}_${initialDocumentId || ""}_${initialDocName || ""}_${initialAutoAsk ? initialAskNonce || "auto" : ""}`;
     if (initializedSubjectKeyRef.current === initKey) return;
     initializedSubjectKeyRef.current = initKey;
 
@@ -853,6 +863,10 @@ function AITutorContent() {
         }
 
         if (initialDocName) {
+          setPinnedDoc({
+            id: initialDocumentId || undefined,
+            fileName: initialDocName,
+          });
           setInputText(
             `Thầy/Cô giúp em tóm tắt những kiến thức trọng tâm nhất trong tài liệu ${initialDocName} với ạ`,
           );
@@ -870,6 +884,7 @@ function AITutorContent() {
     initialSubjectName,
     initialGrade,
     initialDocName,
+    initialDocumentId,
     initialAutoAsk,
     initialAskNonce,
     initialPrefill,
@@ -1362,8 +1377,52 @@ function AITutorContent() {
             <div
               className={`${
                 isHistoryCollapsed ? "max-w-4xl" : "max-w-3xl"
-              } mx-auto transition-[max-width] duration-300`}
+              } mx-auto transition-[max-width] duration-300 space-y-2`}
             >
+              {pinnedDoc && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="font-bold text-blue-800 dark:text-blue-200 truncate">
+                      Đang tham chiếu tài liệu: {pinnedDoc.fileName}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() =>
+                        void streamPromptToSession(
+                          `Thầy/Cô giúp em làm Câu 1 trong tài liệu ${pinnedDoc.fileName} với ạ`,
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-gray-900 border border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100/60 transition-colors"
+                    >
+                      Giải Câu 1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() =>
+                        void streamPromptToSession(
+                          `Thầy/Cô giúp em tóm tắt các nội dung chính trong tài liệu ${pinnedDoc.fileName} với ạ`,
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-gray-900 border border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100/60 transition-colors"
+                    >
+                      Tóm tắt tài liệu
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPinnedDoc(null)}
+                      title="Gỡ ghim tài liệu"
+                      className="p-1 rounded-md text-blue-500 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="flex items-end gap-2 bg-slate-50 dark:bg-[#1a1d2d] border border-slate-200 dark:border-slate-700 rounded-3xl p-2 shadow-xs focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all">
                 <button
                   onClick={toggleRecording}

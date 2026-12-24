@@ -332,4 +332,75 @@ describe('ChatRagService — Guardrails, Subject & Grade Scope (BR-RAG-001 / BR-
     expect(scoped.contextDocs).toContain('Ngữ văn');
     expect(scoped.contextDocs).toContain('Tin học');
   });
+
+  it('retrieves exact question from teacher-uploaded PDF (demau.pdf) even when short filename or NULL embedding', async () => {
+    const serviceWithMock = new ChatRagService(
+      {
+        enrollment: {
+          findMany: jest.fn().mockResolvedValue([{ courseId: 'c-toan6' }]),
+        },
+        classEnrollment: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        document: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'doc-demau-1',
+              fileName: 'demau.pdf',
+              courseId: 'c-toan6',
+              schoolId: 'school-1',
+              uploadedAt: new Date(),
+            },
+          ]),
+        },
+        $queryRawUnsafe: jest.fn().mockResolvedValue([
+          {
+            content:
+              'Câu 1: Kết quả của phép tính 2³ + 3 × 4 bằng bao nhiêu? A. 20 B. 18 C. 44 D. 14',
+            metadata: {
+              documentId: 'doc-demau-1',
+              fileName: 'demau.pdf',
+              source: 'teacher_upload',
+              loc: { pageNumber: 1 },
+            },
+          },
+          {
+            content:
+              'Câu 2: Số nguyên tố chẵn duy nhất là số nào? A. 0 B. 1 C. 2 D. 4',
+            metadata: {
+              documentId: 'doc-demau-1',
+              fileName: 'demau.pdf',
+              source: 'teacher_upload',
+              loc: { pageNumber: 2 },
+            },
+          },
+        ]),
+      } as unknown as PrismaService,
+      {} as GamificationService,
+    );
+
+    const scoped = await (
+      serviceWithMock as unknown as {
+        retrieveScopedContext(
+          userId: string,
+          schoolId: string | null,
+          subjectId: string | null,
+          query: string,
+        ): Promise<{
+          contextDocs: string;
+          citations: Array<{ fileName: string; page?: number }>;
+        }>;
+      }
+    ).retrieveScopedContext(
+      'student-1',
+      'school-1',
+      'sub-toan6',
+      'Thầy/Cô giúp em làm câu 1 demau.pdf với ạ',
+    );
+
+    expect(scoped.contextDocs).toContain('demau.pdf');
+    expect(scoped.contextDocs).toContain('Câu 1: Kết quả của phép tính 2³');
+    expect(scoped.citations[0]?.fileName).toBe('demau.pdf');
+    expect(scoped.citations[0]?.page).toBe(1);
+  });
 });

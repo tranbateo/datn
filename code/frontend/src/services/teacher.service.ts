@@ -150,4 +150,35 @@ export const teacherService = {
       body: JSON.stringify(data),
     });
   },
+  importQuizFromPdf: (
+    file: File,
+    courseId?: string,
+    autoSolveMissing = true,
+  ): Promise<{
+    fileName: string;
+    suggestedTitle: string;
+    totalPages: number;
+    usedOcr: boolean;
+    extractedCount: number;
+    answeredFromPdfCount: number;
+    solvedByAiCount: number;
+    questions: Array<{
+      content: string;
+      questionType: 'MULTIPLE_CHOICE' | 'ESSAY';
+      options: string[];
+      correctOption: string;
+      explanation: string;
+      hasAnswerInPdf: boolean;
+      solvedByAi: boolean;
+    }>;
+  }> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (courseId) formData.append('courseId', courseId);
+    formData.append('autoSolveMissing', String(autoSolveMissing));
+    return fetchApi('/teacher/quizzes/import-pdf', {
+      method: 'POST',
+      body: formData,
+    });
+  },
 };

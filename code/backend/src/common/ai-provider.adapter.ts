@@ -1073,7 +1073,9 @@ function extractGeminiPayload(
                 ? (item.image_url.url as string)
                 : '';
           if (rawUrl) {
-            const match = rawUrl.match(/^data:(image\/[^;]+);base64,(.+)$/);
+            const match = rawUrl.match(
+              /^data:((?:image\/[^;]+)|application\/pdf);base64,(.+)$/i,
+            );
             if (match) {
               parts.push({
                 inlineData: { mimeType: match[1], data: match[2] },
@@ -2017,6 +2019,83 @@ export function isGroqAiEnabled(
  * Factory khởi tạo mô hình LLM theo kiến trúc Adapter (Mục 8 - GEMINI.md).
  * Hỗ trợ chuyển đổi tức thì giữa Qwen3-8B (Ollama/Colab), Groq Cloud API và Gemini API.
  */
+/**
+ * Trích xuất văn bản từ file PDF dạng ảnh scan (không có lớp text) thông qua Gemini Vision/Document API.
+ * Chỉ kích hoạt khi GEMINI_API_KEY khả dụng và file <= 12MB.
+ */
+export async function ocrPdfBufferWithGemini(
+  buffer: Buffer,
+  fileName = 'document.pdf',
+): Promise<Array<{ pageNumber: number; text: string }>> {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!geminiKey || geminiKey.includes('placeholder')) {
+    return [];
+  }
+  if (!buffer || buffer.length === 0 || buffer.length > 12 * 1024 * 1024) {
+    return [];
+  }
+
+  try {
+    const model = new GeminiRestChatModel({
+      apiKey: geminiKey,
+      model:
+        process.env.GEMINI_VISION_MODEL ||
+        process.env.GEMINI_MODEL ||
+        'gemini-3.5-flash-lite',
+      temperature: 0.1,
+      maxOutputTokens: 8192,
+    });
+
+    const base64Pdf = buffer.toString('base64');
+    const prompt = [
+      `Hãy đọc toàn bộ nội dung chữ, câu hỏi, đáp án A/B/C/D, bảng biểu và công thức trong tệp PDF "${fileName}" đính kèm.`,
+      `Giữ nguyên số thứ tự câu (Câu 1, Câu 2, Bài 1...), phương án A/B/C/D và lời giải nếu có. Dùng ký hiệu toán học Unicode trực quan (², ³, √, ×, ·, ≥, ≤, ⇒).`,
+      `Đánh dấu đầu mỗi trang bằng dòng riêng: === TRANG 1 ===, === TRANG 2 ===, ...`,
+      `Chỉ trả về nội dung đã đọc được, không thêm lời bình luận thừa.`,
+    ].join('\n');
+
+    const response = await model.invoke([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          {
+            type: 'image_url',
+            image_url: { url: `data:application/pdf;base64,${base64Pdf}` },
+          },
+        ],
+      },
+    ]);
+
+    const rawText = stripReasoningBlocks(
+      typeof response.content === 'string' ? response.content : '',
+    ).trim();
+    if (!rawText) return [];
+
+    const pageSections = rawText
+      .split(/===\s*TRANG\s+(\d+)\s*===/i)
+      .map((s) => s.trim());
+
+    const pages: Array<{ pageNumber: number; text: string }> = [];
+    if (pageSections.length >= 3) {
+      for (let i = 1; i < pageSections.length; i += 2) {
+        const pageNum = Number(pageSections[i]) || pages.length + 1;
+        const pageText = (pageSections[i + 1] || '').trim();
+        if (pageText) {
+          pages.push({ pageNumber: pageNum, text: pageText });
+        }
+      }
+    }
+
+    if (pages.length === 0) {
+      pages.push({ pageNumber: 1, text: rawText });
+    }
+    return pages;
+  } catch {
+    return [];
+  }
+}
+
 export function createChatModelAdapter(options?: {
   schoolCustomApiKey?: string | null;
   schoolAiProvider?: string | null;

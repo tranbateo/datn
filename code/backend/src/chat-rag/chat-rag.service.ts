@@ -6,6 +6,9 @@ import {
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
+import * as fs from 'fs';
+import * as path from 'path';
+import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import { PrismaService } from '../prisma/prisma.service';
 import { SupabaseVectorStore } from '@langchain/community/vectorstores/supabase';
 import { createClient } from '@supabase/supabase-js';
@@ -15,6 +18,7 @@ import {
   createChatModelAdapter,
   createEmbeddingsAdapter,
   isSelfHostedAiEnabled,
+  ocrPdfBufferWithGemini,
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
 import { detectOutOfGradeQuery } from './curriculum-guardrail';
@@ -130,6 +134,61 @@ function extractChapterOrUnitRefs(asciiQuery: string): string[] {
     match = regex.exec(asciiQuery);
   }
   return refs;
+}
+
+function extractQuestionItemRefs(
+  asciiQuery: string,
+): Array<{ kind: string; num: string }> {
+  const refs: Array<{ kind: string; num: string }> = [];
+  const regex =
+    /\b(cau|bai|question|phan|de|trang|page)\s*(?:so\s*)?0*(\d{1,3})\b/gi;
+  let match: RegExpExecArray | null = regex.exec(asciiQuery);
+  while (match !== null) {
+    const kind = match[1].toLowerCase();
+    const num = String(Number(match[2]));
+    if (!refs.some((r) => r.kind === kind && r.num === num)) {
+      refs.push({ kind, num });
+    }
+    match = regex.exec(asciiQuery);
+  }
+  return refs;
+}
+
+function escapeRegexLiteral(val: string): string {
+  return val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function doesQueryMentionDocument(
+  normalizedQuery: string,
+  asciiQuery: string,
+  fileName: string,
+): boolean {
+  const lowerFile = fileName.toLowerCase().trim();
+  if (!lowerFile) return false;
+  const asciiFile = stripVietnameseAccents(lowerFile);
+
+  if (normalizedQuery.includes(lowerFile) || asciiQuery.includes(asciiFile)) {
+    return true;
+  }
+
+  const baseNoExt = asciiFile.replace(/\.pdf$/i, '').trim();
+  if (baseNoExt.length >= 3) {
+    const wordBoundaryRe = new RegExp(
+      `(?:^|[^a-z0-9])${escapeRegexLiteral(baseNoExt)}(?:$|[^a-z0-9])`,
+      'i',
+    );
+    if (wordBoundaryRe.test(asciiQuery)) {
+      return true;
+    }
+    const spacedBase = baseNoExt
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (spacedBase.length >= 4 && asciiQuery.includes(spacedBase)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 @Injectable()
@@ -714,12 +773,133 @@ export class ChatRagService {
     contextDocs: string,
     studentQuestion: string,
   ): string {
+    const hasUploadedPdfContext = /\[Tài liệu PDF/i.test(contextDocs || '');
     return [
       `<context>`,
       contextDocs || 'Chưa có đoạn trích tài liệu trực tiếp cho câu hỏi này.',
       `</context>`,
+      ...(hasUploadedPdfContext
+        ? [
+            `Lưu ý quan trọng: Nội dung tài liệu PDF do giáo viên tải lên đã được trích xuất trực tiếp trong thẻ <context> phía trên. Hãy đọc kỹ đề bài/câu hỏi trong [Tài liệu PDF ...] để hướng dẫn giải chi tiết từng bước và trích dẫn đúng tên tài liệu, số trang.`,
+          ]
+        : []),
       `Câu hỏi của học sinh về môn ${subjectName} lớp ${userGrade}: ${studentQuestion}`,
     ].join('\n');
+  }
+
+  /**
+   * Nếu tài liệu PDF đã được giáo viên tải lên (có file gốc trên đĩa) nhưng chưa có đoạn trích trong public.documents
+   * (ví dụ PDF scan ảnh hoặc file upload cũ), tự động đọc và lưu các đoạn trích vào public.documents ngay lập tức.
+   */
+  private async lazyExtractAndPersistPdfChunks(doc: {
+    id: string;
+    fileName: string;
+    courseId: string;
+    schoolId?: string | null;
+  }): Promise<
+    Array<{
+      content: string;
+      metadata: {
+        documentId?: string;
+        fileName?: string;
+        source?: string;
+        loc?: { pageNumber?: number };
+      };
+    }>
+  > {
+    if (!/^[0-9a-f-]{36}$/i.test(doc.id)) return [];
+    const uploadsRoot = path.resolve(process.cwd(), 'uploads', 'documents');
+    const absPath = path.resolve(uploadsRoot, `${doc.id}.pdf`);
+    if (!absPath.startsWith(uploadsRoot) || !fs.existsSync(absPath)) {
+      return [];
+    }
+
+    try {
+      const buffer = await fs.promises.readFile(absPath);
+      const pdfParseMod = (await import('pdf-parse')) as unknown as {
+        PDFParse: new (opts: { data: Uint8Array }) => {
+          getText: () => Promise<{
+            pages?: Array<{ num?: number; text?: string }>;
+            text?: string;
+          }>;
+          destroy: () => Promise<void>;
+        };
+      };
+
+      const parser = new pdfParseMod.PDFParse({ data: new Uint8Array(buffer) });
+      let pages: Array<{ pageNumber: number; text: string }> = [];
+      try {
+        const result = await parser.getText();
+        const rawPages =
+          Array.isArray(result.pages) && result.pages.length > 0
+            ? result.pages
+            : result.text
+              ? [{ num: 1, text: result.text }]
+              : [];
+        pages = rawPages
+          .map((p, idx) => ({
+            pageNumber: Number(p.num || idx + 1),
+            text: String(p.text || '')
+              .replace(/\0/g, '')
+              .replace(/\r\n/g, '\n')
+              .replace(/\n{3,}/g, '\n\n')
+              .trim(),
+          }))
+          .filter((p) => p.text.length > 0);
+      } finally {
+        await parser.destroy().catch(() => undefined);
+      }
+
+      if (pages.length === 0) {
+        pages = await ocrPdfBufferWithGemini(buffer, doc.fileName);
+      }
+      if (pages.length === 0) return [];
+
+      const splitter = new RecursiveCharacterTextSplitter({
+        chunkSize: 1000,
+        chunkOverlap: 180,
+      });
+
+      const createdRows: Array<{
+        content: string;
+        metadata: {
+          documentId: string;
+          courseId: string;
+          schoolId: string | null;
+          fileName: string;
+          source: string;
+          loc: { pageNumber: number };
+        };
+      }> = [];
+
+      for (const page of pages) {
+        const pieces = await splitter.splitText(page.text);
+        for (const piece of pieces) {
+          const clean = piece.trim();
+          if (!clean) continue;
+          const meta = {
+            documentId: doc.id,
+            courseId: doc.courseId,
+            schoolId: doc.schoolId || null,
+            fileName: doc.fileName,
+            source: 'teacher_upload',
+            loc: { pageNumber: page.pageNumber },
+          };
+          await this.prisma
+            .$executeRawUnsafe(
+              `INSERT INTO public.documents (content, metadata, embedding) VALUES ($1, $2::jsonb, NULL)`,
+              clean,
+              JSON.stringify(meta),
+            )
+            .catch(() => undefined);
+          createdRows.push({ content: clean, metadata: meta });
+        }
+      }
+
+      return createdRows;
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -730,6 +910,7 @@ export class ChatRagService {
     schoolId: string | null,
     subjectId: string | null,
     query: string,
+    preferredDocumentId?: string | null,
   ): Promise<{
     contextDocs: string;
     citations: RagCitation[];
@@ -798,16 +979,23 @@ export class ChatRagService {
       return { contextDocs: '', citations: [], bestLessonScore: 0 };
     }
 
-    const supabaseUrl = process.env.SUPABASE_URL || '';
-    const isVectorSearchConfigured =
-      Boolean(supabaseUrl) &&
-      !supabaseUrl.includes('placeholder') &&
-      !isSelfHostedAiEnabled();
+    const normalizedQuery = query.toLowerCase();
+    const asciiQuery = stripVietnameseAccents(normalizedQuery);
+    const queryTokens = normalizedQuery
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !VIETNAMESE_QUERY_STOPWORDS.has(w));
+    const asciiQueryTokens = asciiQuery
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !VIETNAMESE_QUERY_STOPWORDS_ASCII.has(w));
+    const queryBigrams = extractQueryBigrams(asciiQueryTokens);
+    const unitChapterRefs = extractChapterOrUnitRefs(asciiQuery);
+    const questionItemRefs = extractQuestionItemRefs(asciiQuery);
 
-    if (isVectorSearchConfigured) {
-      try {
-        // BR-RAG-001: Chỉ cho phép trích xuất vector từ tài liệu đã xuất bản (không lấy UNPUBLISHED / ARCHIVED / FAILED)
-        const publishedDocs = await this.prisma.document.findMany({
+    // BR-RAG-001: Lấy danh sách toàn bộ tài liệu ĐÃ XUẤT BẢN trong phạm vi khóa học hợp lệ của học sinh
+    const publishedDocs = this.prisma.document?.findMany
+      ? await this.prisma.document.findMany({
           where: {
             courseId: { in: courseIds },
             status: {
@@ -821,11 +1009,244 @@ export class ChatRagService {
               ],
             },
           },
-          select: { id: true, fileName: true },
-        });
-        const publishedIds = new Set(publishedDocs.map((d) => d.id));
-        const publishedNames = new Set(publishedDocs.map((d) => d.fileName));
+          select: {
+            id: true,
+            fileName: true,
+            courseId: true,
+            schoolId: true,
+            uploadedAt: true,
+          },
+          orderBy: { uploadedAt: 'desc' },
+        })
+      : [];
 
+    // TIER A: Ưu tiên đọc trực tiếp tài liệu PDF cụ thể nếu học sinh ghim documentId HOẶC nhắc đích danh tên file (VD: "câu 1 demau.pdf")
+    const targetedDoc =
+      (preferredDocumentId
+        ? publishedDocs.find((d) => d.id === preferredDocumentId)
+        : undefined) ||
+      publishedDocs.find((d) =>
+        doesQueryMentionDocument(normalizedQuery, asciiQuery, d.fileName),
+      );
+
+    if (targetedDoc) {
+      try {
+        let docChunks = await this.prisma.$queryRawUnsafe<
+          Array<{
+            content: string;
+            metadata: {
+              documentId?: string;
+              fileName?: string;
+              source?: string;
+              loc?: { pageNumber?: number };
+            } | null;
+          }>
+        >(
+          `SELECT content, metadata FROM public.documents
+           WHERE metadata->>'documentId' = $1
+              OR (metadata->>'courseId' = $2 AND metadata->>'fileName' = $3)
+           ORDER BY COALESCE((metadata->'loc'->>'pageNumber')::int, 1) ASC, id ASC
+           LIMIT 200`,
+          targetedDoc.id,
+          targetedDoc.courseId,
+          targetedDoc.fileName,
+        );
+
+        // Lazy-extract nếu PDF gốc có trên đĩa nhưng chưa có chunk (vd: PDF scan hoặc tải lên trước khi nâng cấp)
+        if (docChunks.length === 0) {
+          docChunks = await this.lazyExtractAndPersistPdfChunks(targetedDoc);
+        }
+
+        if (docChunks.length > 0) {
+          const scored = docChunks.map((ch, idx) => {
+            const pageNum = Number(ch.metadata?.loc?.pageNumber || 1);
+            const rawText = ch.content || '';
+            const lowerText = rawText.toLowerCase();
+            const asciiText = stripVietnameseAccents(lowerText);
+            let score = 0;
+
+            for (const ref of questionItemRefs) {
+              if (ref.kind === 'trang' || ref.kind === 'page') {
+                if (pageNum === Number(ref.num)) score += 60;
+              } else {
+                const exactItemRe = new RegExp(
+                  `(?:^|[\\n\\r\\s])(?:cau|bai|question|phan)\\s*(?:so\\s*)?0*${ref.num}(?:\\s*[\\.\\:\\)\\-\\[]|\\s+[a-z0-9])`,
+                  'i',
+                );
+                const numberPrefixRe = new RegExp(
+                  `(?:^|[\\n\\r])0*${ref.num}[\\.\\)\\:]\\s+`,
+                  'i',
+                );
+                if (exactItemRe.test(asciiText)) score += 70;
+                else if (numberPrefixRe.test(asciiText)) score += 45;
+              }
+            }
+
+            for (const token of queryTokens) {
+              if (lowerText.includes(token)) score += 3;
+            }
+            for (const aToken of asciiQueryTokens) {
+              if (asciiText.includes(aToken)) score += 2;
+            }
+            for (const bigram of queryBigrams) {
+              if (asciiText.includes(bigram)) score += 6;
+            }
+
+            return { idx, pageNum, content: rawText, score };
+          });
+
+          const selectedIndices = new Set<number>();
+          const hasSpecificTarget =
+            questionItemRefs.length > 0 || scored.some((s) => s.score >= 10);
+
+          if (hasSpecificTarget) {
+            const topScored = [...scored]
+              .sort((a, b) => b.score - a.score || a.idx - b.idx)
+              .slice(0, 3);
+            for (const item of topScored) {
+              selectedIndices.add(item.idx);
+              // Lấy thêm chunk liền sau để tránh cắt mất đáp án C/D hoặc phần cuối của câu hỏi
+              if (item.idx + 1 < scored.length && selectedIndices.size < 5) {
+                selectedIndices.add(item.idx + 1);
+              }
+            }
+          } else {
+            // Câu hỏi tổng quan / tóm tắt tài liệu -> lấy các trang đầu theo đúng thứ tự
+            for (let i = 0; i < Math.min(5, scored.length); i++) {
+              selectedIndices.add(i);
+            }
+          }
+
+          const orderedChunks = Array.from(selectedIndices)
+            .sort((a, b) => a - b)
+            .map((i) => scored[i]);
+
+          const pdfBlocks = orderedChunks.map(
+            (ch) =>
+              `[Tài liệu PDF của giáo viên: ${targetedDoc.fileName} - Trang ${ch.pageNum}]\n${ch.content.slice(0, 1600)}`,
+          );
+          const seenPages = new Set<number>();
+          for (const ch of orderedChunks) {
+            if (!seenPages.has(ch.pageNum) && citations.length < 3) {
+              seenPages.add(ch.pageNum);
+              citations.push({
+                documentId: targetedDoc.id,
+                fileName: targetedDoc.fileName,
+                courseId: targetedDoc.courseId,
+                page: ch.pageNum,
+                snippet: ch.content.substring(0, 160).trim() + '...',
+              });
+            }
+          }
+
+          return {
+            contextDocs: pdfBlocks.join('\n\n').slice(0, 6800),
+            citations,
+            bestLessonScore: 50,
+          };
+        }
+      } catch {
+        // Fall through to hybrid search below
+      }
+    }
+
+    // TIER B: Tìm kiếm kết hợp (Vector search pgvector + Lexical search trên public.documents của giáo viên tải lên)
+    const publishedIds = new Set(publishedDocs.map((d) => d.id));
+    const publishedNames = new Set(publishedDocs.map((d) => d.fileName));
+    const publishedDocIdArray = Array.from(publishedIds);
+
+    // Luôn kiểm tra trước các chunk từ tài liệu giáo viên upload (kể cả khi embedding = NULL!)
+    let teacherPdfHits: Array<{
+      documentId?: string;
+      fileName: string;
+      courseId?: string;
+      pageNum: number;
+      content: string;
+      score: number;
+    }> = [];
+
+    if (publishedDocIdArray.length > 0) {
+      try {
+        const uploadedChunks = await this.prisma.$queryRawUnsafe<
+          Array<{
+            content: string;
+            metadata: {
+              documentId?: string;
+              courseId?: string;
+              fileName?: string;
+              source?: string;
+              loc?: { pageNumber?: number };
+            } | null;
+          }>
+        >(
+          `SELECT content, metadata FROM public.documents
+           WHERE metadata->>'documentId' = ANY($1::text[])
+             AND metadata->>'source' = 'teacher_upload'
+           ORDER BY COALESCE((metadata->'loc'->>'pageNumber')::int, 1) ASC, id ASC
+           LIMIT 120`,
+          publishedDocIdArray,
+        );
+
+        teacherPdfHits = uploadedChunks
+          .map((ch) => {
+            const fileName = ch.metadata?.fileName || 'Tài liệu giáo viên';
+            const pageNum = Number(ch.metadata?.loc?.pageNumber || 1);
+            const lowerText = (ch.content || '').toLowerCase();
+            const asciiText = stripVietnameseAccents(lowerText);
+            let score = 0;
+
+            for (const ref of questionItemRefs) {
+              if (ref.kind !== 'trang' && ref.kind !== 'page') {
+                const exactItemRe = new RegExp(
+                  `(?:^|[\\n\\r\\s])(?:cau|bai|question|phan)\\s*(?:so\\s*)?0*${ref.num}(?:\\s*[\\.\\:\\)\\-\\[]|\\s+[a-z0-9])`,
+                  'i',
+                );
+                if (exactItemRe.test(asciiText)) score += 35;
+              }
+            }
+            for (const token of queryTokens) {
+              if (lowerText.includes(token)) score += 3;
+            }
+            for (const aToken of asciiQueryTokens) {
+              if (asciiText.includes(aToken)) score += 2;
+            }
+            for (const bigram of queryBigrams) {
+              if (asciiText.includes(bigram)) score += 6;
+            }
+            if (
+              score === 0 &&
+              /tài liệu|đề cương|pdf|bài tập|phiếu|đề mẫu|giáo viên|tai lieu|de cuong|de mau/i.test(
+                normalizedQuery,
+              )
+            ) {
+              score += 8;
+            }
+
+            return {
+              documentId: ch.metadata?.documentId,
+              courseId: ch.metadata?.courseId,
+              fileName,
+              pageNum,
+              content: ch.content,
+              score,
+            };
+          })
+          .filter((h) => h.score >= 8)
+          .sort((a, b) => b.score - a.score || a.pageNum - b.pageNum)
+          .slice(0, 3);
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    const supabaseUrl = process.env.SUPABASE_URL || '';
+    const isVectorSearchConfigured =
+      Boolean(supabaseUrl) &&
+      !supabaseUrl.includes('placeholder') &&
+      !isSelfHostedAiEnabled();
+
+    if (isVectorSearchConfigured) {
+      try {
         if (publishedIds.size > 0) {
           const searchPromises = courseIds
             .slice(0, 5)
@@ -844,18 +1265,49 @@ export class ChatRagService {
             })
             .slice(0, 4);
 
-          if (docs.length > 0) {
-            contextDocs = docs.map((doc) => doc.pageContent).join('\n\n');
-            docs.forEach((doc) => {
-              citations.push({
-                documentId: doc.metadata?.documentId,
-                fileName: doc.metadata?.fileName || 'Tài liệu học tập lớp học',
-                courseId: doc.metadata?.courseId,
-                page: doc.metadata?.loc?.pageNumber || 1,
-                snippet: doc.pageContent.substring(0, 160).trim() + '...',
-              });
-            });
-            return { contextDocs, citations, bestLessonScore: 10 };
+          if (docs.length > 0 || teacherPdfHits.length > 0) {
+            const mergedBlocks: string[] = [];
+            const seenCit = new Set<string>();
+
+            for (const hit of teacherPdfHits) {
+              mergedBlocks.push(
+                `[Tài liệu PDF của giáo viên: ${hit.fileName} - Trang ${hit.pageNum}]\n${hit.content.slice(0, 1400)}`,
+              );
+              const k = `${hit.fileName}_${hit.pageNum}`;
+              if (!seenCit.has(k) && citations.length < 3) {
+                seenCit.add(k);
+                citations.push({
+                  documentId: hit.documentId,
+                  fileName: hit.fileName,
+                  courseId: hit.courseId,
+                  page: hit.pageNum,
+                  snippet: hit.content.substring(0, 160).trim() + '...',
+                });
+              }
+            }
+
+            for (const doc of docs) {
+              const fName =
+                doc.metadata?.fileName || 'Tài liệu học tập lớp học';
+              const pNum = Number(doc.metadata?.loc?.pageNumber || 1);
+              mergedBlocks.push(
+                `[Tài liệu PDF: ${fName} - Trang ${pNum}]\n${doc.pageContent}`,
+              );
+              const k = `${fName}_${pNum}`;
+              if (!seenCit.has(k) && citations.length < 3) {
+                seenCit.add(k);
+                citations.push({
+                  documentId: doc.metadata?.documentId,
+                  fileName: fName,
+                  courseId: doc.metadata?.courseId,
+                  page: pNum,
+                  snippet: doc.pageContent.substring(0, 160).trim() + '...',
+                });
+              }
+            }
+
+            contextDocs = mergedBlocks.join('\n\n').slice(0, 6600);
+            return { contextDocs, citations, bestLessonScore: 15 };
           }
         }
       } catch {
@@ -894,31 +1346,26 @@ export class ChatRagService {
       return { contextDocs: '', citations: [], bestLessonScore: 0 };
     }
 
-    const normalizedQuery = query.toLowerCase();
-    const asciiQuery = stripVietnameseAccents(normalizedQuery);
-    const queryTokens = normalizedQuery
-      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 2 && !VIETNAMESE_QUERY_STOPWORDS.has(w));
-    const asciiQueryTokens = asciiQuery
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 2 && !VIETNAMESE_QUERY_STOPWORDS_ASCII.has(w));
-    const queryBigrams = extractQueryBigrams(asciiQueryTokens);
-    const unitChapterRefs = extractChapterOrUnitRefs(asciiQuery);
-
     // Score courses so if subjectId was not set, we prioritize the most relevant course(s)
-    // without letting generic stopwords like "học" falsely match "Tin học" / "Khoa học tự nhiên".
+    // including filenames of published PDFs uploaded by teachers!
     const scoredCourses = courses
       .map((course) => {
         const subjectLower = (course.subject?.name || '').toLowerCase();
         const subjectAscii = stripVietnameseAccents(subjectLower);
         const titleLower = course.title.toLowerCase();
         const titleAscii = stripVietnameseAccents(titleLower);
+        const docNamesText = course.documents.map((d) => d.fileName).join(' ');
         const haystack =
-          `${course.title} ${course.description || ''} ${course.subject?.name || ''} ${course.lessons.map((l) => `${l.title} ${l.content || ''}`).join(' ')}`.toLowerCase();
+          `${course.title} ${course.description || ''} ${course.subject?.name || ''} ${docNamesText} ${course.lessons.map((l) => `${l.title} ${l.content || ''}`).join(' ')}`.toLowerCase();
         const haystackAscii = stripVietnameseAccents(haystack);
         let score = 0;
+        if (
+          course.documents.some((d) =>
+            doesQueryMentionDocument(normalizedQuery, asciiQuery, d.fileName),
+          )
+        ) {
+          score += 40;
+        }
         if (
           (subjectLower && normalizedQuery.includes(subjectLower)) ||
           (subjectAscii && asciiQuery.includes(subjectAscii))
@@ -1044,13 +1491,21 @@ export class ChatRagService {
               }
 
               // Direct mention of this specific PDF filename in the student's question
-              const baseNameNoExt = lowerFileName.replace(/\.pdf$/i, '');
               if (
-                normalizedQuery.includes(lowerFileName) ||
-                (baseNameNoExt.length >= 6 &&
-                  normalizedQuery.includes(baseNameNoExt))
+                doesQueryMentionDocument(normalizedQuery, asciiQuery, fileName)
               ) {
-                score += 25;
+                score += 35;
+              }
+              for (const ref of questionItemRefs) {
+                if (ref.kind === 'trang' || ref.kind === 'page') {
+                  if (pageNum === Number(ref.num)) score += 20;
+                } else {
+                  const exactItemRe = new RegExp(
+                    `(?:^|[\\n\\r\\s])(?:cau|bai|question|phan)\\s*(?:so\\s*)?0*${ref.num}(?:\\s*[\\.\\:\\)\\-\\[]|\\s+[a-z0-9])`,
+                    'i',
+                  );
+                  if (exactItemRe.test(asciiContent)) score += 35;
+                }
               }
 
               // Slight boost for teacher-uploaded PDFs when relevant or when student asks about "tài liệu / đề cương / bài tập"
@@ -1403,6 +1858,7 @@ export class ChatRagService {
     image?: Express.Multer.File,
     requesterId?: string,
     bodyImageBase64?: string,
+    preferredDocumentId?: string,
   ) {
     const session = await this.prisma.chatSession.findUnique({
       where: { id: sessionId },
@@ -1529,6 +1985,7 @@ export class ChatRagService {
           session.user?.schoolId || null,
           resolved.subjectId,
           ragQuery,
+          preferredDocumentId,
         );
 
         const higherGradeMsg = isContinuationRequest
@@ -1670,6 +2127,7 @@ export class ChatRagService {
     imageBase64: string | undefined,
     onChunk: (chunk: string) => void,
     requesterId?: string,
+    preferredDocumentId?: string,
   ) {
     const session = await this.prisma.chatSession.findUnique({
       where: { id: sessionId },
@@ -1794,6 +2252,7 @@ export class ChatRagService {
           session.user?.schoolId || null,
           resolved.subjectId,
           ragQuery,
+          preferredDocumentId,
         );
 
         const higherGradeMsg = isContinuationRequest

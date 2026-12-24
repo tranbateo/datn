@@ -23,6 +23,7 @@ import {
   createEmbeddingsAdapter,
   extractBalancedJson,
   isSelfHostedAiEnabled,
+  ocrPdfBufferWithGemini,
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
 import {
@@ -966,6 +967,419 @@ export class QuizService {
     }
 
     return results;
+  }
+
+  /**
+   * Trích xuất danh sách câu hỏi từ file PDF đề kiểm tra (Trắc nghiệm & Tự luận).
+   * - Nếu PDF là bản scan ảnh (không có lớp chữ): tự động OCR qua Gemini Document Vision.
+   * - Nếu đề PDF đã có đáp án / lời giải: giữ nguyên đáp án chuẩn từ đề.
+   * - Nếu đề PDF CHƯA có đáp án hoặc lời giải: AI tự động giải đáp án đúng & viết hướng dẫn giải chi tiết từng bước
+   *   để sau khi học sinh làm bài, AI tự chấm và chỉ lỗi sai / hướng dẫn sửa bài chính xác.
+   */
+  async parseQuizFromPdf(params: {
+    fileBuffer: Buffer;
+    fileName: string;
+    subjectName?: string | null;
+    grade?: number | null;
+    autoSolveMissing?: boolean;
+  }): Promise<{
+    fileName: string;
+    suggestedTitle: string;
+    totalPages: number;
+    usedOcr: boolean;
+    extractedCount: number;
+    answeredFromPdfCount: number;
+    solvedByAiCount: number;
+    questions: Array<{
+      content: string;
+      questionType: 'MULTIPLE_CHOICE' | 'ESSAY';
+      options: string[];
+      correctOption: string;
+      explanation: string;
+      hasAnswerInPdf: boolean;
+      solvedByAi: boolean;
+    }>;
+  }> {
+    const autoSolveMissing = params.autoSolveMissing !== false;
+    const subjectLabel = params.subjectName || 'Tổng hợp';
+    const gradeLabel = params.grade ? `Lớp ${params.grade}` : 'THCS';
+
+    // 1. Trích xuất văn bản PDF (pdf-parse v2 + fallback Gemini Vision OCR nếu là PDF scan ảnh)
+    const pdfParseMod = (await import('pdf-parse')) as unknown as {
+      PDFParse: new (opts: { data: Uint8Array }) => {
+        getText: () => Promise<{
+          pages?: Array<{ num?: number; text?: string }>;
+          text?: string;
+          total?: number;
+        }>;
+        destroy: () => Promise<void>;
+      };
+    };
+
+    const parser = new pdfParseMod.PDFParse({
+      data: new Uint8Array(params.fileBuffer),
+    });
+    let pages: Array<{ pageNumber: number; text: string }> = [];
+    let totalPages = 1;
+    let usedOcr = false;
+
+    try {
+      const result = await parser.getText();
+      totalPages = Number(result.total || result.pages?.length || 1);
+      if (totalPages > 80) {
+        throw new BadRequestException(
+          `Đề thi PDF vượt quá giới hạn 80 trang (hiện có ${totalPages} trang). Vui lòng tách nhỏ tệp.`,
+        );
+      }
+
+      const rawPages =
+        Array.isArray(result.pages) && result.pages.length > 0
+          ? result.pages
+          : result.text
+            ? [{ num: 1, text: result.text }]
+            : [];
+      pages = rawPages
+        .map((p, idx) => ({
+          pageNumber: Number(p.num || idx + 1),
+          text: String(p.text || '')
+            .replace(/\0/g, '')
+            .replace(/\r\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim(),
+        }))
+        .filter((p) => p.text.length > 0);
+    } finally {
+      await parser.destroy().catch(() => undefined);
+    }
+
+    if (pages.length === 0) {
+      const ocrPages = await ocrPdfBufferWithGemini(
+        params.fileBuffer,
+        params.fileName,
+      );
+      if (ocrPages.length > 0) {
+        pages = ocrPages;
+        totalPages = Math.max(totalPages, ocrPages.length);
+        usedOcr = true;
+      }
+    }
+
+    const fullText = pages
+      .map((p) => `--- Trang ${p.pageNumber} ---\n${p.text}`)
+      .join('\n\n')
+      .trim();
+
+    if (!fullText) {
+      throw new BadRequestException(
+        'Không thể đọc văn bản từ file PDF này (có thể là bản PDF scan ảnh nhưng hệ thống chưa cấu hình GEMINI_API_KEY để OCR). Vui lòng tải file PDF có văn bản chuẩn.',
+      );
+    }
+
+    // 2. Chia đoạn thông minh theo mốc "Câu X" / "Bài X" để xử lý đề dài mà không cắt đôi câu hỏi
+    const segments: string[] = [];
+    const maxSegmentChars = 9500;
+    if (fullText.length <= maxSegmentChars) {
+      segments.push(fullText);
+    } else {
+      let cursor = 0;
+      while (cursor < fullText.length && segments.length < 4) {
+        let end = Math.min(fullText.length, cursor + maxSegmentChars);
+        if (end < fullText.length) {
+          const searchWindow = fullText.slice(
+            Math.max(cursor + 3000, end - 1800),
+            end,
+          );
+          const breakMatch = searchWindow.match(
+            /\n(?=(?:Câu|Bài|Question|PHẦN)\s+\d+)/gi,
+          );
+          if (breakMatch && breakMatch.length > 0) {
+            const lastMarkerIdx = searchWindow.lastIndexOf(
+              breakMatch[breakMatch.length - 1],
+            );
+            if (lastMarkerIdx > 0) {
+              end = Math.max(cursor + 3000, end - 1800) + lastMarkerIdx;
+            }
+          }
+        }
+        segments.push(fullText.slice(cursor, end).trim());
+        cursor = end;
+      }
+    }
+
+    type ExtractedPdfQuestion = {
+      content: string;
+      questionType: 'MULTIPLE_CHOICE' | 'ESSAY';
+      options: string[];
+      correctOption: string;
+      explanation: string;
+      hasAnswerInPdf: boolean;
+      solvedByAi: boolean;
+    };
+
+    const resolveLetterOption = (rawAns: string, options: string[]): string => {
+      const clean = rawAns.trim();
+      if (!clean || options.length === 0) return clean;
+      const exact = options.find(
+        (o) => o.trim().toLowerCase() === clean.toLowerCase(),
+      );
+      if (exact) return exact;
+      const letterMatch = clean.match(/^(?:đáp án\s*)?([A-D])(?:[.):\s]|$)/i);
+      if (letterMatch) {
+        const idx = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+        if (idx >= 0 && idx < options.length) return options[idx];
+      }
+      if (/^[0-3]$/.test(clean)) {
+        const idx = Number(clean);
+        if (idx >= 0 && idx < options.length) return options[idx];
+      }
+      return clean;
+    };
+
+    const extractedQuestions: ExtractedPdfQuestion[] = [];
+    const seenKeys = new Set<string>();
+
+    const parseSegmentWithLlm = async (segmentText: string) => {
+      const prompt = [
+        `Bạn là chuyên gia số hóa đề thi và giáo viên giỏi môn ${subjectLabel} (${gradeLabel}) Việt Nam.`,
+        `Hãy đọc toàn bộ văn bản trích từ file PDF đề thi dưới đây và trích xuất ĐẦY ĐỦ các câu hỏi (cả Trắc nghiệm 4 đáp án và Tự luận).`,
+        `Quy tắc BẮT BUỘC:`,
+        `1. Giữ nguyên nội dung câu hỏi và công thức bằng ký hiệu toán học Unicode trực quan (², ³, ₁, ₂, √, ×, ·, ≥, ≤, ⇒), KHÔNG dùng LaTeX phức tạp.`,
+        `2. Với câu Trắc nghiệm: tách sạch 4 phương án vào mảng "options" (bỏ tiền tố "A.", "B.", "C.", "D." thừa ở đầu mỗi phương án). Đặt "questionType": "MULTIPLE_CHOICE".`,
+        `3. Với câu Tự luận / điền khuyết (không có A/B/C/D): để "options": [] và "questionType": "ESSAY".`,
+        `4. Kiểm tra xem trong văn bản PDF có sẵn đáp án hoặc lời giải cho câu hỏi đó không (có thể nằm ngay dưới câu hỏi hoặc ở bảng Đáp án cuối đề):`,
+        `   - Nếu CÓ sẵn đáp án trong PDF: đặt "hasAnswerInPdf": true, ghi chính xác phương án đúng (nội dung đầy đủ của phương án) vào "correctOption" và lời giải vào "explanation".`,
+        autoSolveMissing
+          ? `   - Nếu CHƯA có đáp án hoặc lời giải trong PDF: đặt "hasAnswerInPdf": false, BẮT BUỘC tự giải chính xác để điền "correctOption" (nội dung đúng của phương án hoặc kết quả chuẩn) và viết "explanation" chi tiết từng bước (Bước 1, Bước 2, công thức áp dụng...) để hướng dẫn học sinh sửa bài khi làm sai.`
+          : `   - Nếu CHƯA có đáp án trong PDF: đặt "hasAnswerInPdf": false, để "correctOption": "" và "explanation": "".`,
+        `5. CHỈ trả về một MẢNG JSON hợp lệ (không thêm văn bản giải thích bên ngoài):`,
+        `[{"content": "...", "questionType": "MULTIPLE_CHOICE", "options": ["...", "...", "...", "..."], "correctOption": "...", "explanation": "...", "hasAnswerInPdf": false}]`,
+        ``,
+        `Nội dung trích từ file PDF (${params.fileName}):`,
+        `"""`,
+        segmentText,
+        `"""`,
+      ].join('\n');
+
+      const response = await Promise.race([
+        this.llm.invoke([
+          {
+            role: 'system',
+            content:
+              'Bạn là hệ thống trích xuất đề thi PDF và giải đáp án sư phạm chính xác cho giáo viên Việt Nam. Chỉ trả về một mảng JSON hợp lệ bằng tiếng Việt.',
+          },
+          { role: 'user', content: prompt },
+        ]),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('PDF_PARSE_TIMEOUT')), 75_000),
+        ),
+      ]);
+
+      const rawStr =
+        typeof response.content === 'string'
+          ? response.content
+          : Array.isArray(response.content)
+            ? response.content.map((c) => c.text || '').join('')
+            : '';
+      const jsonStr = extractBalancedJson(rawStr);
+      const parsed = JSON.parse(jsonStr);
+      if (!Array.isArray(parsed)) return;
+
+      for (const item of parsed) {
+        if (!item || typeof item !== 'object') continue;
+        const rawContent = cleanStackedQuestionTags(
+          String(item.content || '').trim(),
+        );
+        if (!rawContent || rawContent.length < 4) continue;
+        const key = buildQuestionCanonicalKey(rawContent);
+        if (key && seenKeys.has(key)) continue;
+
+        const cleanOptions: string[] = Array.isArray(item.options)
+          ? item.options
+              .map((o: unknown) =>
+                String(o || '')
+                  .replace(/^[A-Da-d][.):-]\s*/i, '')
+                  .trim(),
+              )
+              .filter(Boolean)
+          : [];
+        const isMcq = cleanOptions.length >= 2;
+        const hasAnswerInPdf = Boolean(item.hasAnswerInPdf);
+        const rawCorrect = String(item.correctOption || '').trim();
+        const resolvedCorrect = isMcq
+          ? resolveLetterOption(rawCorrect, cleanOptions)
+          : rawCorrect;
+        const explanation = String(item.explanation || '').trim();
+
+        if (key) seenKeys.add(key);
+        extractedQuestions.push({
+          content: rawContent,
+          questionType: isMcq ? 'MULTIPLE_CHOICE' : 'ESSAY',
+          options: isMcq ? cleanOptions : [],
+          correctOption: resolvedCorrect,
+          explanation,
+          hasAnswerInPdf,
+          solvedByAi: !hasAnswerInPdf && Boolean(resolvedCorrect),
+        });
+      }
+    };
+
+    for (const seg of segments) {
+      try {
+        await parseSegmentWithLlm(seg);
+      } catch {
+        // Fallback below if LLM fails on this segment
+      }
+    }
+
+    // 3. Fallback phân tách regex nếu AI chưa trích được câu hỏi nào từ đề PDF dạng chuẩn Việt Nam
+    if (extractedQuestions.length === 0) {
+      const answerMap = new Map<number, string>();
+      const answerTableMatches = fullText.matchAll(
+        /\b(\d{1,2})\s*[.-:)]\s*([A-D])\b/g,
+      );
+      for (const m of answerTableMatches) {
+        answerMap.set(Number(m[1]), m[2].toUpperCase());
+      }
+
+      const blocks = fullText
+        .split(/(?=(?:^|\n)\s*(?:Câu|Bài)\s+\d+\s*[.:)-])/gi)
+        .map((b) => b.trim())
+        .filter((b) => /^(?:Câu|Bài)\s+\d+/i.test(b));
+
+      for (const block of blocks.slice(0, 50)) {
+        const numMatch = block.match(/^(?:Câu|Bài)\s+(\d+)/i);
+        const qNum = numMatch ? Number(numMatch[1]) : 0;
+        const withoutPrefix = block
+          .replace(/^(?:Câu|Bài)\s+\d+\s*[.:)-]\s*/i, '')
+          .trim();
+
+        const explanationSplit = withoutPrefix.split(
+          /(?:Lời giải|Hướng dẫn giải|Giải thích)\s*[:.]/i,
+        );
+        const mainBody = (explanationSplit[0] || '').trim();
+        const pdfExplanation = (explanationSplit[1] || '').trim();
+
+        const inlineAnswerMatch = mainBody.match(
+          /Đáp án\s*[:.]?\s*([A-D]|[^\n]+)/i,
+        );
+        const bodyNoAns = mainBody
+          .replace(/Đáp án\s*[:.]?\s*[^\n]+/i, '')
+          .trim();
+
+        const optMatches = Array.from(
+          bodyNoAns.matchAll(
+            /(?:^|\n|\s{2,})([A-D])[.)]\s+([\s\S]*?)(?=(?:\n|\s{2,})[A-D][.)]\s+|$)/g,
+          ),
+        );
+
+        let stem = bodyNoAns;
+        const options: string[] = [];
+        if (optMatches.length >= 2) {
+          const firstOptIdx = bodyNoAns.indexOf(optMatches[0][0]);
+          if (firstOptIdx > 0) {
+            stem = bodyNoAns.slice(0, firstOptIdx).trim();
+          }
+          for (const om of optMatches.slice(0, 4)) {
+            const txt = om[2].replace(/\s+/g, ' ').trim();
+            if (txt) options.push(txt);
+          }
+        }
+
+        if (!stem || stem.length < 4) continue;
+        const key = buildQuestionCanonicalKey(stem);
+        if (key && seenKeys.has(key)) continue;
+        if (key) seenKeys.add(key);
+
+        const rawAns =
+          inlineAnswerMatch?.[1]?.trim() ||
+          (qNum ? answerMap.get(qNum) || '' : '');
+        const isMcq = options.length >= 2;
+        const resolvedCorrect = isMcq
+          ? resolveLetterOption(rawAns, options)
+          : rawAns;
+        const hasAnswerInPdf = Boolean(resolvedCorrect);
+
+        extractedQuestions.push({
+          content: stem,
+          questionType: isMcq ? 'MULTIPLE_CHOICE' : 'ESSAY',
+          options: isMcq ? options : [],
+          correctOption: resolvedCorrect,
+          explanation: pdfExplanation,
+          hasAnswerInPdf,
+          solvedByAi: false,
+        });
+      }
+    }
+
+    if (extractedQuestions.length === 0) {
+      throw new BadRequestException(
+        'Không nhận diện được câu hỏi nào trong file PDF. Vui lòng kiểm tra cấu trúc đề thi (VD: "Câu 1: ... A. ... B. ... C. ... D. ...").',
+      );
+    }
+
+    // 4. Nếu bật autoSolveMissing và vẫn còn câu chưa có đáp án/lời giải -> gọi AI giải chi tiết cho những câu thiếu đó
+    if (autoSolveMissing) {
+      const missingIndices: number[] = [];
+      extractedQuestions.forEach((q, idx) => {
+        if (!q.correctOption.trim() || !q.explanation.trim()) {
+          missingIndices.push(idx);
+        }
+      });
+
+      if (missingIndices.length > 0) {
+        // Giải tối đa 15 câu bổ sung để đảm bảo thời gian phản hồi mượt mà
+        const batchIndices = missingIndices.slice(0, 15);
+        const solvedBatch = await this.solveManualQuestionsWithAi({
+          subjectName: params.subjectName,
+          grade: params.grade,
+          questions: batchIndices.map((idx) => ({
+            content: extractedQuestions[idx].content,
+            options: extractedQuestions[idx].options,
+            correctOption: extractedQuestions[idx].correctOption,
+            explanation: extractedQuestions[idx].explanation,
+          })),
+        });
+
+        batchIndices.forEach((origIdx, bIdx) => {
+          const solved = solvedBatch[bIdx];
+          if (!solved) return;
+          const target = extractedQuestions[origIdx];
+          if (!target.correctOption.trim() && solved.correctOption) {
+            target.correctOption = solved.correctOption;
+            target.solvedByAi = true;
+          }
+          if (!target.explanation.trim() && solved.explanation) {
+            target.explanation = solved.explanation;
+            if (!target.hasAnswerInPdf) target.solvedByAi = true;
+          }
+        });
+      }
+    }
+
+    const baseTitle = params.fileName
+      .replace(/\.pdf$/i, '')
+      .replace(/[_-]+/g, ' ')
+      .trim();
+
+    const answeredFromPdfCount = extractedQuestions.filter(
+      (q) => q.hasAnswerInPdf,
+    ).length;
+    const solvedByAiCount = extractedQuestions.filter(
+      (q) => q.solvedByAi,
+    ).length;
+
+    return {
+      fileName: params.fileName,
+      suggestedTitle: baseTitle
+        ? `Đề kiểm tra: ${baseTitle}`
+        : `Đề kiểm tra ${subjectLabel} (${gradeLabel})`,
+      totalPages,
+      usedOcr,
+      extractedCount: extractedQuestions.length,
+      answeredFromPdfCount,
+      solvedByAiCount,
+      questions: extractedQuestions,
+    };
   }
 
   /**

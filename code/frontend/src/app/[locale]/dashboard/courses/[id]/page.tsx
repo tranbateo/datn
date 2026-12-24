@@ -154,15 +154,17 @@ export default function SubjectDetailPage() {
   const documents = course.documents || [];
   const currentLesson = lessons[selectedLessonIndex] || null;
 
-  const buildAiTutorHref = (docName?: string) => {
-    if (!course.subject?.id) return "/dashboard/ai-tutor";
-    const qs = new URLSearchParams({
-      subjectId: course.subject.id,
-      subjectName: course.subject.name,
-      grade: String(course.grade || course.subject.grade || ""),
-    });
+  const buildAiTutorHref = (docName?: string, documentId?: string) => {
+    const qs = new URLSearchParams();
+    if (course.subject?.id) {
+      qs.set("subjectId", course.subject.id);
+      qs.set("subjectName", course.subject.name);
+      qs.set("grade", String(course.grade || course.subject.grade || ""));
+    }
     if (docName) qs.set("docName", docName);
-    return `/dashboard/ai-tutor?${qs.toString()}`;
+    if (documentId) qs.set("documentId", documentId);
+    const queryStr = qs.toString();
+    return queryStr ? `/dashboard/ai-tutor?${queryStr}` : "/dashboard/ai-tutor";
   };
 
   return (
@@ -351,7 +353,7 @@ export default function SubjectDetailPage() {
                         {doc.hasFile ? "Xem bản PDF gốc" : "Đọc chi tiết tài liệu"}
                       </button>
                       <Link
-                        href={buildAiTutorHref(doc.fileName)}
+                        href={buildAiTutorHref(doc.fileName, doc.id)}
                         className="px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-slate-200 dark:border-gray-700 hover:border-blue-400 text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1.5 shrink-0 transition-colors"
                         title="Hỏi Gia sư AI dựa trên tài liệu này"
                       >
@@ -639,7 +641,7 @@ export default function SubjectDetailPage() {
                 Đóng
               </button>
               <Link
-                href={buildAiTutorHref(readingDoc.fileName)}
+                href={buildAiTutorHref(readingDoc.fileName, readingDoc.id)}
                 className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 inline-flex items-center gap-2 transition-colors shadow-xs"
               >
                 <Sparkles className="w-4 h-4" /> Hỏi Gia sư AI về tài liệu này

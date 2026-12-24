@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   createEmbeddingsAdapter,
   isSelfHostedAiEnabled,
+  ocrPdfBufferWithGemini,
 } from '../common/ai-provider.adapter';
 
 const PUBLISHED_DOC_EXCLUDED_STATUSES = [
@@ -141,9 +142,13 @@ export class DocumentsService {
     return course;
   }
 
-  private async extractPdfPages(buffer: Buffer): Promise<{
+  private async extractPdfPages(
+    buffer: Buffer,
+    fileName?: string,
+  ): Promise<{
     pages: Array<{ pageNumber: number; text: string }>;
     totalPages: number;
+    usedOcr: boolean;
   }> {
     // pdf-parse v2 exports { PDFParse } class with page-level text extraction
     const pdfParseMod = (await import('pdf-parse')) as unknown as {
@@ -158,9 +163,11 @@ export class DocumentsService {
     };
 
     const parser = new pdfParseMod.PDFParse({ data: new Uint8Array(buffer) });
+    let pages: Array<{ pageNumber: number; text: string }> = [];
+    let totalPages = 1;
     try {
       const result = await parser.getText();
-      const totalPages = Number(result.total || result.pages?.length || 1);
+      totalPages = Number(result.total || result.pages?.length || 1);
 
       if (totalPages > MAX_PDF_PAGES) {
         throw new BadRequestException(
@@ -175,7 +182,7 @@ export class DocumentsService {
             ? [{ num: 1, text: result.text }]
             : [];
 
-      const pages = rawPages
+      pages = rawPages
         .map((p, idx) => ({
           pageNumber: Number(p.num || idx + 1),
           text: String(p.text || '')
@@ -185,11 +192,23 @@ export class DocumentsService {
             .trim(),
         }))
         .filter((p) => p.text.length > 0);
-
-      return { pages, totalPages };
     } finally {
       await parser.destroy().catch(() => undefined);
     }
+
+    // Nếu PDF là bản scan ảnh (không có lớp văn bản) -> tự động OCR bằng Gemini Document Vision
+    if (pages.length === 0) {
+      const ocrPages = await ocrPdfBufferWithGemini(buffer, fileName);
+      if (ocrPages.length > 0) {
+        return {
+          pages: ocrPages,
+          totalPages: Math.max(totalPages, ocrPages.length),
+          usedOcr: true,
+        };
+      }
+    }
+
+    return { pages, totalPages, usedOcr: false };
   }
 
   async processAndIngestDocument(
@@ -208,7 +227,10 @@ export class DocumentsService {
         include: { subject: { select: { id: true, name: true } } },
       });
 
-      const { pages, totalPages } = await this.extractPdfPages(file.buffer);
+      const { pages, totalPages } = await this.extractPdfPages(
+        file.buffer,
+        file.originalname,
+      );
 
       const splitter = new RecursiveCharacterTextSplitter({
         chunkSize: 1000,

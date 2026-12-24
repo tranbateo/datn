@@ -15,11 +15,13 @@ import {
   Edit,
   FileText,
   Users,
+  Upload,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { teacherService } from "@/services/teacher.service";
 import { useState, useEffect, useMemo } from "react";
 import AiQuizBuilderModal from "@/components/teacher/AiQuizBuilderModal";
+import PdfQuizImportModal from "@/components/teacher/PdfQuizImportModal";
 
 interface QuizData {
   id: string | number;
@@ -84,6 +86,7 @@ export default function TeacherQuestionBankPage() {
   const [loading, setLoading] = useState(true);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [isPdfImportModalOpen, setIsPdfImportModalOpen] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
 
@@ -347,6 +350,12 @@ export default function TeacherQuestionBankPage() {
           <p className="text-gray-500 dark:text-gray-400">{t("subtitle")}</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
+          <button
+            onClick={() => setIsPdfImportModalOpen(true)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white border-none rounded-xl text-sm font-semibold transition-colors shadow-sm shadow-emerald-500/20"
+          >
+            <Upload className="w-4 h-4" /> Nhập đề PDF (AI tự giải)
+          </button>
           <button
             onClick={() => setIsManualModalOpen(true)}
             className="flex items-center gap-2 px-4 py-2.5 bg-white dark:bg-card-bg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-800 dark:text-white rounded-xl text-sm font-semibold transition-colors shadow-sm"
@@ -1050,6 +1059,13 @@ export default function TeacherQuestionBankPage() {
       <AiQuizBuilderModal
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
+        onSuccess={loadQuizzesAndCourses}
+      />
+
+      <PdfQuizImportModal
+        isOpen={isPdfImportModalOpen}
+        courses={courses}
+        onClose={() => setIsPdfImportModalOpen(false)}
         onSuccess={loadQuizzesAndCourses}
       />
     </div>

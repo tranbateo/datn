@@ -9,7 +9,11 @@ import {
   Body,
   UseGuards,
   Req,
+  UseInterceptors,
+  UploadedFile,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { TeacherService } from './teacher.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -191,6 +195,67 @@ export class TeacherController {
       subjectName,
       grade,
       questions: body.questions || [],
+    });
+  }
+
+  @Post('quizzes/import-pdf')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }),
+  )
+  async importQuizFromPdf(
+    @Req() req: any,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('courseId') courseId?: string,
+    @Body('autoSolveMissing') autoSolveMissingRaw?: string,
+  ) {
+    if (!file || !file.buffer?.length) {
+      throw new BadRequestException(
+        'Vui lòng chọn tệp đề kiểm tra định dạng PDF.',
+      );
+    }
+
+    const isPdf =
+      file.mimetype === 'application/pdf' ||
+      file.originalname.toLowerCase().endsWith('.pdf');
+    const hasPdfMagic =
+      file.buffer.length >= 5 &&
+      file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    if (!isPdf || !hasPdfMagic) {
+      throw new BadRequestException(
+        'Chỉ chấp nhận file PDF chuẩn (đã kiểm tra chữ ký %PDF-).',
+      );
+    }
+
+    const decodedUtf8 = Buffer.from(file.originalname, 'latin1').toString(
+      'utf8',
+    );
+    const normalizedFileName =
+      /\uFFFD/.test(decodedUtf8) || decodedUtf8.length === 0
+        ? file.originalname
+        : decodedUtf8;
+
+    let subjectName: string | null = null;
+    let grade: number | null = null;
+    if (courseId) {
+      const courses = await this.teacherService.getCourses(req.user.id);
+      const matched = courses.find((c) => c.id === courseId);
+      if (matched) {
+        subjectName = matched.subject;
+        grade = matched.gradeNum || null;
+      }
+    }
+
+    const autoSolveMissing =
+      autoSolveMissingRaw === undefined
+        ? true
+        : autoSolveMissingRaw !== 'false' && autoSolveMissingRaw !== '0';
+
+    return this.quizService.parseQuizFromPdf({
+      fileBuffer: file.buffer,
+      fileName: normalizedFileName,
+      subjectName,
+      grade,
+      autoSolveMissing,
     });
   }
 

@@ -60,6 +60,7 @@ export class ChatRagController {
     @Body('content') content: string,
     @UploadedFile() image?: Express.Multer.File,
     @Body('imageBase64') bodyImageBase64?: string,
+    @Body('documentId') documentId?: string,
   ) {
     const userId = req.user.id || req.user.userId;
     return this.chatRagService.sendMessage(
@@ -68,6 +69,7 @@ export class ChatRagController {
       image,
       userId,
       bodyImageBase64,
+      documentId,
     );
   }
 
@@ -81,6 +83,7 @@ export class ChatRagController {
     @Res() res: Response,
     @UploadedFile() image?: Express.Multer.File,
     @Body('imageBase64') bodyImageBase64?: string,
+    @Body('documentId') documentId?: string,
   ) {
     const userId = req.user.id || req.user.userId;
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -120,6 +123,7 @@ export class ChatRagController {
           }
         },
         userId,
+        documentId,
       );
       if (!res.writableEnded) {
         if (result.citations && result.citations.length > 0) {
