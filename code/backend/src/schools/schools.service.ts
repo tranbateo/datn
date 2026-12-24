@@ -14,6 +14,8 @@ import {
   isSelfHostedAiEnabled,
 } from '../common/ai-provider.adapter';
 
+import { isSafeCustomAiUrl } from '../common/ai-provider.adapter';
+
 @Injectable()
 export class SchoolsService {
   constructor(private prisma: PrismaService) {}
@@ -100,7 +102,7 @@ export class SchoolsService {
     const school = await this.prisma.school.findUnique({ where: { id } });
     if (!school) throw new NotFoundException('Không tìm thấy trường học.');
 
-    const data: any = { ...dto };
+    const data: Record<string, unknown> = { ...dto };
     if (dto.licenseExpiresAt) {
       data.licenseExpiresAt = new Date(dto.licenseExpiresAt);
     }
@@ -214,6 +216,15 @@ export class SchoolsService {
     if (wantByok) {
       nextProvider = 'BYOK';
       if (incomingKey.length > 0) {
+        if (
+          (incomingKey.startsWith('http://') ||
+            incomingKey.startsWith('https://')) &&
+          !isSafeCustomAiUrl(incomingKey)
+        ) {
+          throw new BadRequestException(
+            'URL máy chủ AI tùy chỉnh không hợp lệ hoặc trỏ tới địa chỉ nội bộ bị chặn (SSRF protection).',
+          );
+        }
         nextKey = incomingKey;
       } else if (school.customApiKey) {
         // Keep existing stored BYOK key if admin saved settings without re-entering the secret

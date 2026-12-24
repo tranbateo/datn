@@ -1,8 +1,14 @@
 import { notify } from "@/lib/toast";
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Loader2, Save } from 'lucide-react';
 import { fetchApi } from '@/lib/api-client';
 import { API_ENDPOINTS } from '@/constants/api';
+
+interface SubjectOption {
+  id: string;
+  name: string;
+  grade: number;
+}
 
 interface CreateCourseModalProps {
   isOpen: boolean;
@@ -14,7 +20,29 @@ export default function CreateCourseModal({ isOpen, onClose, onSuccess }: Create
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [grade, setGrade] = useState(6);
+  const [subjects, setSubjects] = useState<SubjectOption[]>([]);
+  const [subjectId, setSubjectId] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    fetchApi<SubjectOption[]>(API_ENDPOINTS.CURRICULUM.SUBJECTS(grade))
+      .then((list) => {
+        if (!active) return;
+        const safe = Array.isArray(list) ? list : [];
+        setSubjects(safe);
+        setSubjectId((prev) =>
+          safe.some((s) => s.id === prev) ? prev : safe[0]?.id || '',
+        );
+      })
+      .catch(() => {
+        if (active) setSubjects([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, grade]);
 
   if (!isOpen) return null;
 
@@ -22,12 +50,17 @@ export default function CreateCourseModal({ isOpen, onClose, onSuccess }: Create
     setTitle('');
     setDescription('');
     setGrade(6);
+    setSubjectId('');
     onClose();
   };
 
   const handleCreate = async () => {
     if (!title.trim()) {
       notify('Vui lòng nhập tên khóa học!');
+      return;
+    }
+    if (!subjectId) {
+      notify('Vui lòng chọn môn học tương ứng với khối lớp!');
       return;
     }
     setLoading(true);
@@ -38,6 +71,7 @@ export default function CreateCourseModal({ isOpen, onClose, onSuccess }: Create
           title: title.trim(),
           description: description.trim(),
           grade: Number(grade),
+          subjectId,
         }),
       });
       notify('Tạo khóa học thành công!');
@@ -92,6 +126,21 @@ export default function CreateCourseModal({ isOpen, onClose, onSuccess }: Create
               max={12}
               className="w-full px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Môn học</label>
+            <select
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+              className="w-full px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">-- Chọn môn học --</option>
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} (Khối {s.grade})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

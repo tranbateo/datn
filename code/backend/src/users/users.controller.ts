@@ -106,6 +106,7 @@ export class UsersController {
     const user = await this.usersService.create(
       createUserDto,
       req.user.schoolId,
+      req.user.role,
     );
     await this.auditLogService.logAction(adminId, 'CREATE_USER', 'User', {
       targetUserId: user.id,
@@ -197,14 +198,26 @@ export class UsersController {
   @Patch('profile')
   updateProfile(@Request() req: any, @Body() updateUserDto: UpdateUserDto) {
     const userId = req.user.id || req.user.userId;
-    return this.usersService.update(userId, updateUserDto, req.user.role);
+    return this.usersService.update(
+      userId,
+      updateUserDto,
+      req.user.role,
+      req.user.schoolId,
+      true,
+    );
   }
 
   @ApiOperation({ summary: 'Update current user profile (PUT)' })
   @Put('profile')
   updateProfilePut(@Request() req: any, @Body() updateUserDto: UpdateUserDto) {
     const userId = req.user.id || req.user.userId;
-    return this.usersService.update(userId, updateUserDto, req.user.role);
+    return this.usersService.update(
+      userId,
+      updateUserDto,
+      req.user.role,
+      req.user.schoolId,
+      true,
+    );
   }
 
   @ApiOperation({ summary: 'Update any user profile (Admin only)' })

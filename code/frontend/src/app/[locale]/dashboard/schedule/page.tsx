@@ -58,9 +58,13 @@ export default function SchedulePage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newType, setNewType] = useState("CLASS");
-  const [newDate, setNewDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [newDate, setNewDate] = useState(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  });
   const [newStartTime, setNewStartTime] = useState("19:00");
   const [newEndTime, setNewEndTime] = useState("20:30");
   const [newDescription, setNewDescription] = useState("");
@@ -125,14 +129,40 @@ export default function SchedulePage() {
         method: "POST",
         body: formData,
       });
-      if (response && response.length > 0) {
+      if (Array.isArray(response) && response.length > 0) {
+        let savedCount = 0;
         for (const ev of response) {
-          await fetchApi(API_ENDPOINTS.CALENDAR.LIST, {
-            method: "POST",
-            body: JSON.stringify(ev),
-          });
+          if (!ev?.title || !ev?.startTime || !ev?.endTime) continue;
+          const start = new Date(ev.startTime);
+          const end = new Date(ev.endTime);
+          if (
+            Number.isNaN(start.getTime()) ||
+            Number.isNaN(end.getTime()) ||
+            end <= start
+          ) {
+            continue;
+          }
+          try {
+            await fetchApi(API_ENDPOINTS.CALENDAR.LIST, {
+              method: "POST",
+              body: JSON.stringify({
+                title: String(ev.title).trim(),
+                description: ev.description ? String(ev.description).trim() : undefined,
+                type: ev.type || "CLASS",
+                startTime: start.toISOString(),
+                endTime: end.toISOString(),
+              }),
+            });
+            savedCount++;
+          } catch {
+            // Skip invalid single row without losing remaining extracted events
+          }
         }
-        notify(`Đã trích xuất và lưu ${response.length} lịch học!`);
+        if (savedCount > 0) {
+          notify(`Đã trích xuất và lưu ${savedCount}/${response.length} lịch học!`);
+        } else {
+          notify("Không có buổi học hợp lệ nào được trích xuất từ ảnh.");
+        }
         try {
           sessionStorage.removeItem("eduai_dashboard_snapshot_v1");
         } catch {
@@ -142,9 +172,9 @@ export default function SchedulePage() {
       } else {
         notify("Không tìm thấy lịch học nào trong ảnh");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      notify("Lỗi khi quét ảnh (OCR)");
+      notify(error?.message || "Lỗi khi quét ảnh (OCR)");
     } finally {
       setUploading(false);
       e.target.value = "";
@@ -154,10 +184,16 @@ export default function SchedulePage() {
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newDate) return;
+    const startObj = new Date(`${newDate}T${newStartTime}:00`);
+    const endObj = new Date(`${newDate}T${newEndTime}:00`);
+    if (endObj <= startObj) {
+      notify("Giờ kết thúc phải lớn hơn giờ bắt đầu.");
+      return;
+    }
     setSavingEvent(true);
     try {
-      const startIso = new Date(`${newDate}T${newStartTime}:00`).toISOString();
-      const endIso = new Date(`${newDate}T${newEndTime}:00`).toISOString();
+      const startIso = startObj.toISOString();
+      const endIso = endObj.toISOString();
       await fetchApi(API_ENDPOINTS.CALENDAR.LIST, {
         method: "POST",
         body: JSON.stringify({

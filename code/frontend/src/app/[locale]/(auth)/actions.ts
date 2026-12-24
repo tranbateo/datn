@@ -57,6 +57,15 @@ export async function login(formData: FormData) {
       path: '/',
       maxAge: 7 * 24 * 60 * 60, // 7 days
     });
+    if (data.refreshToken) {
+      cookieStore.set('refresh-token', data.refreshToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 7 * 24 * 60 * 60,
+      });
+    }
 
     targetPath = getRedirectPath(actualRole, data.mustChangePassword);
   } catch (err: unknown) {
@@ -71,6 +80,7 @@ export async function login(formData: FormData) {
 export async function verifyLoginOtpAction(formData: FormData) {
   const email = formData.get('email') as string;
   const otp = formData.get('otp') as string;
+  const selectedRole = formData.get('role') as string | null;
 
   let targetPath = '';
 
@@ -89,6 +99,17 @@ export async function verifyLoginOtpAction(formData: FormData) {
     const data = await response.json();
     const actualRole = data.user.role?.toLowerCase() || 'student';
 
+    if (selectedRole && selectedRole !== actualRole) {
+      if (
+        !(
+          selectedRole === 'admin' &&
+          (actualRole === 'admin' || actualRole === 'school_admin')
+        )
+      ) {
+        return { error: 'roleMismatch' };
+      }
+    }
+
     const cookieStore = await cookies();
     cookieStore.set('auth-token', data.accessToken, {
       httpOnly: true,
@@ -97,6 +118,15 @@ export async function verifyLoginOtpAction(formData: FormData) {
       path: '/',
       maxAge: 7 * 24 * 60 * 60,
     });
+    if (data.refreshToken) {
+      cookieStore.set('refresh-token', data.refreshToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 7 * 24 * 60 * 60,
+      });
+    }
 
     targetPath = getRedirectPath(actualRole, data.mustChangePassword);
   } catch (err: unknown) {
@@ -150,6 +180,15 @@ export async function firstTimeChangePasswordAction(formData: FormData) {
 
     if (data.accessToken) {
       cookieStore.set('auth-token', data.accessToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 7 * 24 * 60 * 60,
+      });
+    }
+    if (data.refreshToken) {
+      cookieStore.set('refresh-token', data.refreshToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
@@ -237,6 +276,7 @@ export async function logout() {
     }
   }
   cookieStore.delete('auth-token');
+  cookieStore.delete('refresh-token');
   const { redirect: nextRedirect } = await import('next/navigation');
   nextRedirect('/');
 }

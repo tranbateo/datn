@@ -27,6 +27,7 @@ import {
   processAvatarFile,
 } from "@/services/users.service";
 import { parentService } from "@/services/parent.service";
+import { logout } from "@/app/[locale]/(auth)/actions";
 
 export default function SettingsPage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -38,6 +39,7 @@ export default function SettingsPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -117,23 +119,42 @@ export default function SettingsPage() {
     try {
       const payload: Record<string, any> = {
         fullName: name.trim(),
-        phone: phone.trim() || undefined,
+        phone: phone.trim(),
         avatarUrl: avatarUrl.trim() || "",
       };
-      if (password.trim()) {
+      const isChangingPassword = Boolean(password.trim());
+      if (isChangingPassword) {
+        if (!currentPassword.trim()) {
+          notify("Vui lòng nhập mật khẩu hiện tại để đổi mật khẩu.");
+          setSaving(false);
+          return;
+        }
         if (password.trim().length < 6) {
           notify("Mật khẩu mới phải có ít nhất 6 ký tự.");
           setSaving(false);
           return;
         }
+        payload.currentPassword = currentPassword.trim();
         payload.password = password.trim();
       }
 
       const updated = await usersService.updateProfile(payload);
       setProfile((prev) => (prev ? { ...prev, ...updated } : updated));
+      setCurrentPassword("");
       setPassword("");
       sessionStorage.removeItem("eduai_student_profile_cache");
+      sessionStorage.removeItem("eduai_dashboard_snapshot_v1");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("eduai:profile-updated", { detail: updated }),
+        );
+      }
       setSavedSuccess(true);
+      if (isChangingPassword) {
+        notify("Đã đổi mật khẩu thành công! Vui lòng đăng nhập lại bằng mật khẩu mới.");
+        await logout();
+        return;
+      }
       notify("Đã lưu thông tin cá nhân thành công!");
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (error: unknown) {
@@ -285,10 +306,17 @@ export default function SettingsPage() {
                   />
                 </div>
 
-                <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
-                  <label className="block text-xs font-bold text-gray-500 mb-1.5 ml-1 flex items-center gap-1.5">
+                <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-3">
+                  <label className="block text-xs font-bold text-gray-500 ml-1 flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5" /> Đổi mật khẩu mới (Để trống nếu không đổi)
                   </label>
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu hiện tại (bắt buộc khi đổi mật khẩu)..."
+                    className="w-full px-4 py-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all dark:text-white"
+                  />
                   <input
                     type="password"
                     value={password}

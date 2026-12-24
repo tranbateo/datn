@@ -116,10 +116,106 @@ export function stripTrailingManualSourceLine(text: string): string {
   if (!text) return '';
   return text
     .replace(
-      /(?:\r?\n)+\s*(?:\*\*)?Nguồn(?:\s+tài\s+liệu)?\s+tham\s+khảo\s*:(?:\*\*)?\s*\[[^\]]*\][^\n]*\s*$/gi,
+      /(?:\r?\n)+\s*(?:\*{1,2})?Nguồn(?:\s+tài\s+liệu)?\s+tham\s+khảo\s*:(?:\*{1,2})?\s*\[[^\]]*\][^\n]*\*?\s*$/gi,
       '',
     )
     .trimEnd();
+}
+
+/**
+ * Trích xuất khối JSON cân bằng đầu tiên (mảng [...] hoặc đối tượng {...})
+ * từ chuỗi đầu ra LLM sau khi đã bỏ khối <think> và markdown fence.
+ */
+export function extractBalancedJson(raw: string): string {
+  const cleaned = stripReasoningBlocks(raw)
+    .replace(/```(?:json)?\s*/gi, '')
+    .replace(/```/g, '')
+    .trim();
+
+  const firstArray = cleaned.indexOf('[');
+  const firstObj = cleaned.indexOf('{');
+  let start = -1;
+  let openChar = '[';
+  let closeChar = ']';
+
+  if (firstArray !== -1 && (firstObj === -1 || firstArray < firstObj)) {
+    start = firstArray;
+    openChar = '[';
+    closeChar = ']';
+  } else if (firstObj !== -1) {
+    start = firstObj;
+    openChar = '{';
+    closeChar = '}';
+  }
+
+  if (start === -1) return cleaned;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === openChar) {
+      depth++;
+    } else if (ch === closeChar) {
+      depth--;
+      if (depth === 0) {
+        return cleaned.slice(start, i + 1);
+      }
+    }
+  }
+  return cleaned.slice(start);
+}
+
+/**
+ * Chặn SSRF đối với URL endpoint AI do người dùng (School Admin) nhập vào DB.
+ * Không cho phép trỏ vào loopback, IP nội bộ (RFC1918), link-local/metadata cloud (169.254.169.254).
+ */
+export function isSafeCustomAiUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '::' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return false;
+    }
+    if (
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^fc[0-9a-f]{2}:/i.test(host) ||
+      /^fd[0-9a-f]{2}:/i.test(host) ||
+      /^fe80:/i.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -197,13 +293,17 @@ function extractChatMessages(input: unknown): OllamaMessagePayload[] {
       for (const part of content) {
         if (part?.type === 'text' && typeof part.text === 'string') {
           textParts.push(part.text);
-        } else if (
-          part?.type === 'image_url' &&
-          typeof part.image_url?.url === 'string'
-        ) {
-          const rawUrl: string = part.image_url.url;
-          const base64Match = rawUrl.match(/^data:image\/[^;]+;base64,(.+)$/);
-          images.push(base64Match ? base64Match[1] : rawUrl);
+        } else if (part?.type === 'image_url') {
+          const rawUrl: string | undefined =
+            typeof part.image_url === 'string'
+              ? part.image_url
+              : typeof part.image_url?.url === 'string'
+                ? part.image_url.url
+                : undefined;
+          if (rawUrl) {
+            const base64Match = rawUrl.match(/^data:image\/[^;]+;base64,(.+)$/);
+            images.push(base64Match ? base64Match[1] : rawUrl);
+          }
         }
       }
     }
@@ -232,6 +332,8 @@ export interface OllamaChatModelOptions {
   numCtx?: number;
   enableThinking?: boolean | 'auto';
   stripThinkTags?: boolean;
+  timeoutMs?: number;
+  visionFallbackAdapter?: AiChatModelAdapter;
 }
 
 /**
@@ -263,9 +365,9 @@ export function shouldEnableQwenThinking(
     [...messages].reverse().find((m) => m.role === 'user')?.content || '';
   if (!lastUserRaw.trim()) return false;
 
-  // Luôn tắt thinking cho tác vụ sinh JSON (Quiz / OCR) để đảm bảo JSON sạch & nhanh
+  // Luôn tắt thinking cho tác vụ sinh JSON (Quiz / Chấm tự luận / OCR) để đảm bảo JSON sạch & nhanh
   if (
-    /định dạng json|mảng json|json thuần túy|trả về json|biên soạn \d+ câu hỏi/i.test(
+    /định dạng json|mảng json|đối tượng json|json hợp lệ|json thuần túy|trả về json|chỉ trả về.*json|biên soạn \d+ câu hỏi/i.test(
       `${combinedSystem}\n${lastUserRaw}`,
     )
   ) {
@@ -328,6 +430,8 @@ export class OllamaChatModel implements AiChatModelAdapter {
   private readonly numCtx: number;
   private readonly enableThinking: boolean | 'auto';
   private readonly stripThinkTags: boolean;
+  private readonly timeoutMs: number;
+  private readonly visionFallbackAdapter?: AiChatModelAdapter;
 
   constructor(options: OllamaChatModelOptions = {}) {
     const rawUrl =
@@ -342,22 +446,28 @@ export class OllamaChatModel implements AiChatModelAdapter {
     this.numCtx = options.numCtx ?? 8192;
     this.enableThinking = options.enableThinking ?? 'auto';
     this.stripThinkTags = options.stripThinkTags ?? true;
+    this.timeoutMs = options.timeoutMs ?? 90_000;
+    this.visionFallbackAdapter = options.visionFallbackAdapter;
   }
 
   private buildOllamaPayload(
     chatMessages: OllamaMessagePayload[],
     stream: boolean,
+    overrideThink?: boolean | 'omit',
   ) {
     const useThinking =
-      this.enableThinking === 'auto'
-        ? shouldEnableQwenThinking(chatMessages)
-        : this.enableThinking;
+      overrideThink === 'omit'
+        ? false
+        : typeof overrideThink === 'boolean'
+          ? overrideThink
+          : this.enableThinking === 'auto'
+            ? shouldEnableQwenThinking(chatMessages)
+            : this.enableThinking;
 
-    return {
+    const payload: Record<string, unknown> = {
       model: this.model,
       messages: chatMessages,
       stream,
-      think: useThinking,
       keep_alive: '24h',
       options: useThinking
         ? {
@@ -377,53 +487,201 @@ export class OllamaChatModel implements AiChatModelAdapter {
             num_ctx: this.numCtx,
           },
     };
-  }
 
-  async invoke(input: unknown): Promise<AiChatResponse> {
-    const chatMessages = extractChatMessages(input);
-
-    const response = await fetch(`${this.baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'ngrok-skip-browser-warning': 'true',
-      },
-      body: JSON.stringify(this.buildOllamaPayload(chatMessages, false)),
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      throw new Error(
-        `Ollama/Qwen3 Server error (${response.status}): ${errBody}`,
-      );
+    if (overrideThink !== 'omit') {
+      payload.think = useThinking;
     }
 
-    const data: any = await response.json();
-    const rawContent: string = data?.message?.content ?? data?.response ?? '';
-
-    return {
-      content: this.stripThinkTags
-        ? stripReasoningBlocks(rawContent)
-        : rawContent,
-    };
+    return payload;
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async stream(input: unknown): Promise<AsyncIterable<AiChatResponse>> {
-    const chatMessages = extractChatMessages(input);
-    const baseUrl = this.baseUrl;
-    const payload = this.buildOllamaPayload(chatMessages, true);
-    const stripThink = this.stripThinkTags;
+  private async postOllamaChat(
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+    externalSignal?: AbortSignal,
+  ): Promise<{ response: Response; clearTimer: () => void }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, {
+          once: true,
+        });
+      }
+    }
+    const clearTimer = () => {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    };
 
-    async function* generateStream(): AsyncIterable<AiChatResponse> {
-      const response = await fetch(`${baseUrl}/api/chat`, {
+    try {
+      const response = await fetch(`${this.baseUrl}/api/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'ngrok-skip-browser-warning': 'true',
         },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
+      return { response, clearTimer };
+    } catch (err) {
+      clearTimer();
+      throw err;
+    }
+  }
+
+  async invoke(
+    input: unknown,
+    options?: { signal?: AbortSignal; timeoutMs?: number },
+  ): Promise<AiChatResponse> {
+    const chatMessages = extractChatMessages(input);
+    const hasImages = chatMessages.some((m) => m.images && m.images.length > 0);
+    if (hasImages) {
+      if (this.visionFallbackAdapter) {
+        return this.visionFallbackAdapter.invoke(input);
+      }
+      throw new Error(
+        'Mô hình Qwen3-8B hiện tại chỉ hỗ trợ văn bản. Vui lòng cấu hình GEMINI_API_KEY hoặc GROQ_VISION_MODEL để đọc hình ảnh.',
+      );
+    }
+
+    const effectiveTimeout = options?.timeoutMs ?? this.timeoutMs;
+    let payload = this.buildOllamaPayload(chatMessages, false);
+    let { response, clearTimer } = await this.postOllamaChat(
+      payload,
+      effectiveTimeout,
+      options?.signal,
+    );
+
+    try {
+      if (!response.ok && response.status === 400) {
+        const errBody = await response.text().catch(() => '');
+        if (/think/i.test(errBody)) {
+          clearTimer();
+          payload = this.buildOllamaPayload(chatMessages, false, 'omit');
+          ({ response, clearTimer } = await this.postOllamaChat(
+            payload,
+            effectiveTimeout,
+            options?.signal,
+          ));
+        } else {
+          throw new Error(
+            `Ollama/Qwen3 Server error (${response.status}): ${errBody}`,
+          );
+        }
+      }
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        throw new Error(
+          `Ollama/Qwen3 Server error (${response.status}): ${errBody}`,
+        );
+      }
+
+      const data: any = await response.json();
+      let rawContent: string = data?.message?.content ?? data?.response ?? '';
+      let cleaned = this.stripThinkTags
+        ? stripReasoningBlocks(rawContent)
+        : rawContent;
+
+      // Nếu think: true dùng hết token trong phần suy nghĩ nội bộ để lại content rỗng -> thử lại nhanh với think: false
+      if (!cleaned.trim() && payload.think === true) {
+        clearTimer();
+        const fallbackPayload = this.buildOllamaPayload(
+          chatMessages,
+          false,
+          false,
+        );
+        const retry = await this.postOllamaChat(
+          fallbackPayload,
+          effectiveTimeout,
+          options?.signal,
+        );
+        response = retry.response;
+        clearTimer = retry.clearTimer;
+        if (response.ok) {
+          const retryData: any = await response.json();
+          rawContent = retryData?.message?.content ?? retryData?.response ?? '';
+          cleaned = this.stripThinkTags
+            ? stripReasoningBlocks(rawContent)
+            : rawContent;
+        }
+      }
+
+      return { content: cleaned };
+    } finally {
+      clearTimer();
+    }
+  }
+
+  async stream(input: unknown): Promise<AsyncIterable<AiChatResponse>> {
+    const chatMessages = extractChatMessages(input);
+    const hasImages = chatMessages.some((m) => m.images && m.images.length > 0);
+    if (hasImages) {
+      if (this.visionFallbackAdapter) {
+        return this.visionFallbackAdapter.stream(input);
+      }
+      throw new Error(
+        'Mô hình Qwen3-8B hiện tại chỉ hỗ trợ văn bản. Vui lòng cấu hình GEMINI_API_KEY hoặc GROQ_VISION_MODEL để đọc hình ảnh.',
+      );
+    }
+
+    const baseUrl = this.baseUrl;
+    const stripThink = this.stripThinkTags;
+    const idleTimeoutMs = Math.min(this.timeoutMs, 65_000);
+    const initialPayload = this.buildOllamaPayload(chatMessages, true);
+    const buildPayload = (overrideThink?: boolean | 'omit') =>
+      this.buildOllamaPayload(chatMessages, true, overrideThink);
+
+    async function* generateStream(): AsyncIterable<AiChatResponse> {
+      const openStreamWithFallback = async (
+        reqPayload: Record<string, unknown>,
+      ): Promise<{ response: Response; controller: AbortController }> => {
+        const controller = new AbortController();
+        const connectTimer = setTimeout(
+          () => controller.abort(),
+          idleTimeoutMs,
+        );
+        try {
+          const resp = await fetch(`${baseUrl}/api/chat`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'ngrok-skip-browser-warning': 'true',
+            },
+            body: JSON.stringify(reqPayload),
+            signal: controller.signal,
+          });
+          clearTimeout(connectTimer);
+          return { response: resp, controller };
+        } catch (err) {
+          clearTimeout(connectTimer);
+          throw err;
+        }
+      };
+
+      let activePayload = initialPayload;
+      let { response, controller } =
+        await openStreamWithFallback(activePayload);
+
+      if (!response.ok && response.status === 400) {
+        const errBody = await response.text().catch(() => '');
+        if (/think/i.test(errBody)) {
+          activePayload = buildPayload('omit');
+          ({ response, controller } =
+            await openStreamWithFallback(activePayload));
+        } else {
+          throw new Error(
+            `Ollama/Qwen3 Stream error (${response.status}): ${errBody}`,
+          );
+        }
+      }
 
       if (!response.ok || !response.body) {
         const errBody = await response.text().catch(() => '');
@@ -438,6 +696,12 @@ export class OllamaChatModel implements AiChatModelAdapter {
       let insideThinkBlock = false;
       let pending = '';
       let hasEmittedContent = false;
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+      const resetIdleTimer = () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => controller.abort(), idleTimeoutMs);
+      };
 
       const formatEmitChunk = (chunk: string): string => {
         if (!chunk) return '';
@@ -452,83 +716,120 @@ export class OllamaChatModel implements AiChatModelAdapter {
         return sanitized;
       };
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+      try {
+        resetIdleTimer();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          resetIdleTimer();
 
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
 
-          try {
-            const parsed = JSON.parse(trimmed);
-            const rawToken: string = parsed?.message?.content ?? '';
-            if (!rawToken) continue;
+            try {
+              const parsed = JSON.parse(trimmed);
+              const rawToken: string = parsed?.message?.content ?? '';
+              if (!rawToken) continue;
 
-            if (!stripThink) {
-              yield { content: rawToken };
-              continue;
-            }
+              if (!stripThink) {
+                hasEmittedContent = true;
+                yield { content: rawToken };
+                continue;
+              }
 
-            pending += rawToken;
+              pending += rawToken;
 
-            while (pending.length > 0) {
-              const lower = pending.toLowerCase();
-              if (insideThinkBlock) {
-                const closeIdx = lower.indexOf('</think>');
-                if (closeIdx !== -1) {
-                  pending = pending.slice(closeIdx + '</think>'.length);
-                  insideThinkBlock = false;
+              while (pending.length > 0) {
+                const lower = pending.toLowerCase();
+                if (insideThinkBlock) {
+                  const closeIdx = lower.indexOf('</think>');
+                  if (closeIdx !== -1) {
+                    pending = pending.slice(closeIdx + '</think>'.length);
+                    insideThinkBlock = false;
+                  } else {
+                    const keep = getPartialThinkTagSuffixLength(pending);
+                    pending = keep > 0 ? pending.slice(-keep) : '';
+                    break;
+                  }
                 } else {
-                  const keep = getPartialThinkTagSuffixLength(pending);
-                  pending = keep > 0 ? pending.slice(-keep) : '';
+                  const openIdx = lower.indexOf('<think>');
+                  const closeIdx = lower.indexOf('</think>');
+
+                  if (
+                    closeIdx !== -1 &&
+                    (openIdx === -1 || closeIdx < openIdx)
+                  ) {
+                    const before = formatEmitChunk(pending.slice(0, closeIdx));
+                    if (before) yield { content: before };
+                    pending = pending.slice(closeIdx + '</think>'.length);
+                    continue;
+                  }
+
+                  if (openIdx !== -1) {
+                    const before = formatEmitChunk(pending.slice(0, openIdx));
+                    if (before) yield { content: before };
+                    pending = pending.slice(openIdx + '<think>'.length);
+                    insideThinkBlock = true;
+                    continue;
+                  }
+
+                  const partialLen = getPartialThinkTagSuffixLength(pending);
+                  const safeEnd = pending.length - partialLen;
+                  if (safeEnd > 0) {
+                    const safeChunk = formatEmitChunk(
+                      pending.slice(0, safeEnd),
+                    );
+                    if (safeChunk) yield { content: safeChunk };
+                    pending = pending.slice(safeEnd);
+                  }
                   break;
                 }
-              } else {
-                const openIdx = lower.indexOf('<think>');
-                const closeIdx = lower.indexOf('</think>');
-
-                // Handle orphan </think> appearing before any <think>
-                if (closeIdx !== -1 && (openIdx === -1 || closeIdx < openIdx)) {
-                  const before = formatEmitChunk(pending.slice(0, closeIdx));
-                  if (before) yield { content: before };
-                  pending = pending.slice(closeIdx + '</think>'.length);
-                  continue;
-                }
-
-                if (openIdx !== -1) {
-                  const before = formatEmitChunk(pending.slice(0, openIdx));
-                  if (before) yield { content: before };
-                  pending = pending.slice(openIdx + '<think>'.length);
-                  insideThinkBlock = true;
-                  continue;
-                }
-
-                // Hold back trailing partial '<think>' or '</think>' prefix until next chunk
-                const partialLen = getPartialThinkTagSuffixLength(pending);
-                const safeEnd = pending.length - partialLen;
-                if (safeEnd > 0) {
-                  const safeChunk = formatEmitChunk(pending.slice(0, safeEnd));
-                  if (safeChunk) yield { content: safeChunk };
-                  pending = pending.slice(safeEnd);
-                }
-                break;
               }
+            } catch {
+              // Bỏ qua dòng JSON chưa hoàn chỉnh
             }
-          } catch {
-            // Bỏ qua dòng JSON chưa hoàn chỉnh
           }
+        }
+
+        if (stripThink && !insideThinkBlock && pending.length > 0) {
+          const finalChunk = formatEmitChunk(stripReasoningBlocks(pending));
+          if (finalChunk) {
+            yield { content: finalChunk };
+          }
+        }
+      } finally {
+        if (idleTimer) clearTimeout(idleTimer);
+        if (
+          typeof (reader as { releaseLock?: () => void }).releaseLock ===
+          'function'
+        ) {
+          reader.releaseLock();
         }
       }
 
-      if (stripThink && !insideThinkBlock && pending.length > 0) {
-        const finalChunk = formatEmitChunk(stripReasoningBlocks(pending));
-        if (finalChunk) {
-          yield { content: finalChunk };
+      // Nếu think: true dùng hết token trong khối suy nghĩ mà chưa xuất nội dung nào -> gọi fallback nhanh không thinking
+      if (!hasEmittedContent && activePayload.think === true) {
+        const fallbackResp = await fetch(`${baseUrl}/api/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'ngrok-skip-browser-warning': 'true',
+          },
+          body: JSON.stringify(buildPayload(false)),
+        });
+        if (fallbackResp.ok) {
+          const fallbackData: any = await fallbackResp.json();
+          const text = stripReasoningBlocks(
+            fallbackData?.message?.content ?? fallbackData?.response ?? '',
+          );
+          if (text) {
+            yield { content: text };
+          }
         }
       }
     }
@@ -1726,13 +2027,62 @@ export function createChatModelAdapter(options?: {
   const schoolProvider = options?.schoolAiProvider?.trim();
   const customKeyOrUrl = options?.schoolCustomApiKey?.trim();
 
-  // Nếu trường cấu hình URL Colab/Ollama trong customApiKey hoặc chọn AI_PROVIDER=OLLAMA/QWEN
+  // Nếu trường cấu hình URL Colab/Ollama trong customApiKey
   const isCustomHttpEndpoint =
     Boolean(customKeyOrUrl) &&
     (customKeyOrUrl!.startsWith('http://') ||
       customKeyOrUrl!.startsWith('https://'));
 
-  if (isSelfHostedAiEnabled(schoolProvider) || isCustomHttpEndpoint) {
+  // Ưu tiên BYOK thực thụ của nhà trường (key gsk_... hoặc Gemini key) trước AI_PROVIDER toàn cục
+  const isSchoolByokCloudKey =
+    schoolProvider?.toUpperCase() === 'BYOK' &&
+    Boolean(customKeyOrUrl) &&
+    !isCustomHttpEndpoint;
+
+  const buildVisionFallbackAdapter = (): AiChatModelAdapter | undefined => {
+    const groqVisionModel = (process.env.GROQ_VISION_MODEL || '').trim();
+    const groqApiKey = (process.env.GROQ_API_KEY || '').trim();
+    if (groqVisionModel && groqApiKey && !groqApiKey.includes('placeholder')) {
+      return new GroqChatModel({
+        apiKey: groqApiKey,
+        model: groqVisionModel,
+        visionModel: groqVisionModel,
+        temperature: options?.temperature ?? 0.3,
+        maxOutputTokens: options?.maxOutputTokens ?? 2048,
+        isVisionTask: true,
+      });
+    }
+
+    const geminiKeyForVision = process.env.GEMINI_API_KEY?.trim();
+    if (geminiKeyForVision && !geminiKeyForVision.includes('placeholder')) {
+      return new GeminiRestChatModel({
+        model:
+          process.env.GEMINI_VISION_MODEL ||
+          process.env.GEMINI_MODEL ||
+          'gemini-3.5-flash-lite',
+        maxOutputTokens: options?.maxOutputTokens ?? 2048,
+        temperature: options?.temperature ?? 0.3,
+        apiKey: geminiKeyForVision,
+      });
+    }
+    return undefined;
+  };
+
+  if (
+    !isSchoolByokCloudKey &&
+    (isSelfHostedAiEnabled(schoolProvider) || isCustomHttpEndpoint)
+  ) {
+    if (isCustomHttpEndpoint && !isSafeCustomAiUrl(customKeyOrUrl!)) {
+      throw new Error(
+        'URL máy chủ AI tùy chỉnh không hợp lệ hoặc trỏ tới địa chỉ mạng nội bộ bị cấm.',
+      );
+    }
+
+    const visionFallbackAdapter = buildVisionFallbackAdapter();
+    if (options?.isVisionTask && visionFallbackAdapter) {
+      return visionFallbackAdapter;
+    }
+
     const resolvedBaseUrl = isCustomHttpEndpoint
       ? customKeyOrUrl!
       : process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434';
@@ -1760,11 +2110,17 @@ export function createChatModelAdapter(options?: {
       model: resolvedModel,
       temperature: options?.temperature ?? 0.2,
       maxOutputTokens: options?.maxOutputTokens ?? 2048,
+      visionFallbackAdapter,
     });
   }
 
   // Khi cấu hình dùng Groq API (AI_PROVIDER=GROQ hoặc trường nhập BYOK key gsk_...)
-  if (isGroqAiEnabled(schoolProvider, customKeyOrUrl)) {
+  const isSchoolByokGeminiKey =
+    isSchoolByokCloudKey && !customKeyOrUrl!.startsWith('gsk_');
+  if (
+    !isSchoolByokGeminiKey &&
+    isGroqAiEnabled(schoolProvider, customKeyOrUrl)
+  ) {
     const lowerSchool = (schoolProvider || '').toLowerCase();
     const isGroqModelOverride =
       Boolean(schoolProvider) &&

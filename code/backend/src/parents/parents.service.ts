@@ -48,20 +48,22 @@ export class ParentsService {
       throw new BadRequestException('Vui lòng nhập mã liên kết.');
     }
 
+    const cleanCode = linkCode.trim();
     const [parent, student] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: parentId },
         select: { id: true, schoolId: true },
       }),
       this.prisma.user.findUnique({
-        where: { linkCode: linkCode.trim() },
+        where: { linkCode: cleanCode },
       }),
     ]);
 
     if (
       !student ||
       student.role !== Role.STUDENT ||
-      (student.linkExpiresAt && new Date() > student.linkExpiresAt)
+      !student.linkExpiresAt ||
+      new Date() > student.linkExpiresAt
     ) {
       throw new NotFoundException('Mã liên kết không hợp lệ hoặc đã hết hạn.');
     }
@@ -86,23 +88,32 @@ export class ParentsService {
       throw new BadRequestException('Bạn đã liên kết với học sinh này rồi.');
     }
 
-    // Create link and invalidate one-time token in transaction
-    await this.prisma.$transaction([
-      this.prisma.parentStudentLink.create({
+    // Atomic single-use redemption + link creation in transaction (BR-LINK-001)
+    await this.prisma.$transaction(async (tx) => {
+      const consumed = await tx.user.updateMany({
+        where: {
+          id: student.id,
+          linkCode: cleanCode,
+          linkExpiresAt: { gt: new Date() },
+        },
+        data: {
+          linkCode: null,
+          linkExpiresAt: null,
+        },
+      });
+      if (consumed.count === 0) {
+        throw new NotFoundException(
+          'Mã liên kết đã được sử dụng hoặc đã hết hạn.',
+        );
+      }
+      await tx.parentStudentLink.create({
         data: {
           parentId,
           studentId: student.id,
           relationship: 'Phụ huynh',
         },
-      }),
-      this.prisma.user.update({
-        where: { id: student.id },
-        data: {
-          linkCode: null,
-          linkExpiresAt: null,
-        },
-      }),
-    ]);
+      });
+    });
 
     return {
       success: true,

@@ -146,10 +146,11 @@ export const quizService = {
       textAnswer?: string;
     }[],
     exitReason?: string,
+    attemptId?: string,
   ): Promise<QuizAttemptResponse> {
     return fetchApi(API_ENDPOINTS.QUIZ.SUBMIT(quizId), {
       method: 'POST',
-      body: JSON.stringify({ answers, exitReason }),
+      body: JSON.stringify({ answers, exitReason, attemptId }),
     });
   },
 };

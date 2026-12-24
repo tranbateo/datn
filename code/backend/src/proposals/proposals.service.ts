@@ -54,6 +54,11 @@ export class ProposalsService {
     }
 
     const linkedStudentIds = links.map((l) => l.studentId);
+    if (linkedStudentIds.length === 0) {
+      throw new ForbiddenException(
+        'Bạn cần liên kết với ít nhất một tài khoản học sinh trước khi gửi kiến nghị tới giáo viên.',
+      );
+    }
     if (studentId && !linkedStudentIds.includes(studentId)) {
       throw new ForbiddenException(
         'Bạn không có quyền gửi kiến nghị cho học sinh chưa liên kết.',

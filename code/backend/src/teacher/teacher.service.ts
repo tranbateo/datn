@@ -478,6 +478,10 @@ export class TeacherService {
         latestAttemptId: relevantAttempts[0]?.id || null,
         latestQuizTitle: relevantAttempts[0]?.quiz?.title || null,
         latestScore: relevantAttempts[0]?.score ?? null,
+        canEditLatestScore: Boolean(
+          relevantAttempts[0]?.quiz?.subjectId &&
+          scope.subjectIds.includes(relevantAttempts[0].quiz.subjectId),
+        ),
         initials: (u.fullName || 'HS')
           .split(' ')
           .map((n: string) => n[0])
@@ -671,7 +675,10 @@ export class TeacherService {
     }
 
     const scope = await this.getTeacherScope(teacherId);
-    const quiz = await this.prisma.quiz.findUnique({ where: { id: quizId } });
+    const quiz = await this.prisma.quiz.findUnique({
+      where: { id: quizId },
+      include: { _count: { select: { questions: true } } },
+    });
     if (!quiz) throw new NotFoundException('Không tìm thấy đề kiểm tra.');
     if (scope.schoolId && quiz.schoolId && quiz.schoolId !== scope.schoolId) {
       throw new ForbiddenException(
@@ -684,6 +691,21 @@ export class TeacherService {
     ) {
       throw new ForbiddenException(
         'Bạn chỉ được thay đổi trạng thái đề thuộc môn học mình phụ trách.',
+      );
+    }
+
+    // BR-QUIZ-001: Không cho phép giao thẳng từ DRAFT (chưa duyệt) sang ASSIGNED, và không duyệt/giao đề rỗng 0 câu hỏi
+    if (quiz.status === 'DRAFT' && upperStatus === 'ASSIGNED') {
+      throw new BadRequestException(
+        'Vui lòng duyệt xuất bản (PUBLISHED) đề kiểm tra trước khi giao cho học sinh (BR-QUIZ-001).',
+      );
+    }
+    if (
+      (upperStatus === 'PUBLISHED' || upperStatus === 'ASSIGNED') &&
+      quiz._count.questions === 0
+    ) {
+      throw new BadRequestException(
+        'Không thể xuất bản hoặc giao đề kiểm tra chưa có câu hỏi nào.',
       );
     }
 
@@ -750,9 +772,15 @@ export class TeacherService {
         'Bắt buộc nhập lý do khi chỉnh sửa điểm thủ công (FR-QUIZ-007).',
       );
     }
-    if (newScore < 0 || newScore > 100) {
-      throw new BadRequestException('Điểm số phải từ 0 đến 100.');
+    const numericScore = Number(newScore);
+    if (
+      !Number.isFinite(numericScore) ||
+      numericScore < 0 ||
+      numericScore > 100
+    ) {
+      throw new BadRequestException('Điểm số phải là số hợp lệ từ 0 đến 100.');
     }
+    const roundedScore = Math.round(numericScore);
 
     const scope = await this.getTeacherScope(teacherId);
     const attempt = await this.prisma.quizAttempt.findUnique({
@@ -804,7 +832,7 @@ export class TeacherService {
     const oldScore = attempt.score;
     const updated = await this.prisma.quizAttempt.update({
       where: { id: attemptId },
-      data: { score: Number(newScore) },
+      data: { score: roundedScore },
     });
 
     await this.auditLogService.logAction(
@@ -1095,6 +1123,37 @@ export class TeacherService {
         })
       : null;
 
+    if (data.courseId) {
+      if (!course) {
+        throw new NotFoundException('Không tìm thấy khóa học được chọn.');
+      }
+      if (
+        scope.schoolId &&
+        course.schoolId &&
+        course.schoolId !== scope.schoolId
+      ) {
+        throw new ForbiddenException(
+          'Không có quyền tạo đề cho khóa học của trường khác.',
+        );
+      }
+      const canUseCourse =
+        course.teacherId === teacherId ||
+        scope.courseIds.includes(course.id) ||
+        (course.subjectId && scope.subjectIds.includes(course.subjectId));
+      if (!canUseCourse) {
+        throw new ForbiddenException(
+          'Bạn không phụ trách khóa học này nên không thể tạo đề AI cho khóa học này.',
+        );
+      }
+    }
+
+    const resolvedSubjectId = course?.subjectId || scope.subjectIds[0] || null;
+    if (!resolvedSubjectId) {
+      throw new BadRequestException(
+        'Khóa học chưa được gắn môn học cụ thể. Vui lòng chọn khóa học thuộc môn bạn phụ trách.',
+      );
+    }
+
     return this.prisma.$transaction(async (tx) => {
       // BR-QUIZ-001: AI-generated quiz is ALWAYS saved as DRAFT until teacher approves
       const quiz = await tx.quiz.create({
@@ -1103,7 +1162,7 @@ export class TeacherService {
           title: data.title || 'Đề kiểm tra AI (Nháp)',
           duration: data.duration || 15,
           isGraduation: data.isGraduation || false,
-          subjectId: course?.subjectId || scope.subjectIds[0] || null,
+          subjectId: resolvedSubjectId,
           grade: course?.grade || 6,
           status: 'DRAFT',
         },
@@ -1269,6 +1328,17 @@ export class TeacherService {
     if (!normalizedStatus) {
       throw new BadRequestException(
         'Trạng thái tài liệu không hợp lệ (chỉ chấp nhận Embedded, UNPUBLISHED hoặc ARCHIVED).',
+      );
+    }
+
+    if (
+      normalizedStatus === 'Embedded' &&
+      ['failed', 'pending', 'processing'].includes(
+        (doc.status || '').trim().toLowerCase(),
+      )
+    ) {
+      throw new BadRequestException(
+        'Chỉ tài liệu đã xử lý thành công mới được xuất bản vào kho kiến thức AI (BR-DOC-001).',
       );
     }
 
@@ -1734,9 +1804,14 @@ export class TeacherService {
         : isGvcnScope
           ? `[GVCN ${teacherName}]`
           : `[GV ${teacherName}]`;
-    const fullTitle = cleanTitle.startsWith('[')
-      ? cleanTitle
-      : `${senderPrefix} ${cleanTitle}`;
+    const fullTitle =
+      payload.audience === 'STUDENTS'
+        ? cleanTitle.startsWith('[Nhắc riêng HS')
+          ? cleanTitle
+          : `${senderPrefix} ${cleanTitle}`
+        : cleanTitle.startsWith('[')
+          ? cleanTitle
+          : `${senderPrefix} ${cleanTitle}`;
 
     await this.prisma.notification.createMany({
       data: allRecipientIds.map((uid) => ({

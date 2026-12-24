@@ -254,19 +254,26 @@ function TeacherNotificationsContent() {
   useEffect(() => {
     if (!selectedParent) return;
     let active = true;
-    teacherService
-      .getMessages(selectedParent.id)
-      .then((msgs) => {
-        if (active) setChatMessages(Array.isArray(msgs) ? msgs : []);
-      })
-      .catch(() => {
-        if (active) setChatMessages([]);
-      })
-      .finally(() => {
-        if (active) setChatLoading(false);
-      });
+    const parentId = selectedParent.id;
+    const fetchThread = (showSpinner: boolean) => {
+      if (showSpinner) setChatLoading(true);
+      teacherService
+        .getMessages(parentId)
+        .then((msgs) => {
+          if (active) setChatMessages(Array.isArray(msgs) ? msgs : []);
+        })
+        .catch(() => {
+          if (active && showSpinner) setChatMessages([]);
+        })
+        .finally(() => {
+          if (active && showSpinner) setChatLoading(false);
+        });
+    };
+    fetchThread(true);
+    const interval = setInterval(() => fetchThread(false), 5000);
     return () => {
       active = false;
+      clearInterval(interval);
     };
   }, [selectedParent]);
 
@@ -800,8 +807,9 @@ function TeacherNotificationsContent() {
                         key={p.id}
                         type="button"
                         onClick={() => {
-                          setChatLoading(true);
-                          setSelectedParent(p);
+                          if (selectedParent?.id !== p.id) {
+                            setSelectedParent(p);
+                          }
                         }}
                         className={`w-full text-left p-3.5 transition-colors ${
                           isSelected

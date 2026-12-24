@@ -63,25 +63,32 @@ export class GamificationService {
     currentStreak: number,
     longestStreak: number,
     lastActiveAt: Date,
+    isLearningActivity = false,
   ) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const getVnDayNumber = (date: Date): number => {
+      const vnDateStr = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date);
+      return Math.floor(
+        new Date(`${vnDateStr}T00:00:00.000Z`).getTime() /
+          (1000 * 60 * 60 * 24),
+      );
+    };
 
-    const lastActiveDate = new Date(lastActiveAt);
-    lastActiveDate.setHours(0, 0, 0, 0);
-
-    const diffTime = today.getTime() - lastActiveDate.getTime();
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    const diffDays = getVnDayNumber(new Date()) - getVnDayNumber(lastActiveAt);
 
     let newCurrentStreak = currentStreak;
     let newLongestStreak = longestStreak;
 
     if (diffDays === 1) {
       newCurrentStreak += 1;
-      if (newCurrentStreak > newLongestStreak) {
-        newLongestStreak = newCurrentStreak;
-      }
     } else if (diffDays > 1) {
+      newCurrentStreak = 1;
+    } else if (diffDays === 0 && isLearningActivity && newCurrentStreak === 0) {
+      // Ngày đầu tiên học sinh hoàn thành bài quiz/chat AI -> ghi nhận chuỗi 1 ngày ngay
       newCurrentStreak = 1;
     }
 
@@ -186,6 +193,7 @@ export class GamificationService {
       profile.currentStreak,
       profile.longestStreak,
       profile.lastActiveAt,
+      true,
     );
 
     return this.prisma.gamificationProfile.update({

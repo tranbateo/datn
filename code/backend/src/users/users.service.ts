@@ -67,7 +67,16 @@ export class UsersService {
     return user;
   }
 
-  async create(dto: CreateUserDto, schoolId?: string | null) {
+  async create(
+    dto: CreateUserDto,
+    schoolId?: string | null,
+    requesterRole?: Role,
+  ) {
+    if (requesterRole === Role.SCHOOL_ADMIN && dto.role === Role.ADMIN) {
+      throw new ForbiddenException(
+        'Quản trị trường không có quyền tạo tài khoản Quản trị hệ thống (ADMIN).',
+      );
+    }
     const { password, ...rest } = dto;
     let passwordHash = null;
     if (password) {
@@ -202,17 +211,21 @@ export class UsersService {
     dto: UpdateUserDto | AdminUpdateUserDto,
     requesterRole?: Role,
     requesterSchoolId?: string | null,
+    requireCurrentPassword = false,
   ) {
     const target = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, role: true, schoolId: true },
+      select: { id: true, role: true, schoolId: true, passwordHash: true },
     });
     if (!target) {
       throw new NotFoundException('Không tìm thấy người dùng.');
     }
 
-    if (requesterRole === Role.SCHOOL_ADMIN) {
-      if (requesterSchoolId && target.schoolId !== requesterSchoolId) {
+    if (requesterRole === Role.SCHOOL_ADMIN && !requireCurrentPassword) {
+      if (
+        requesterSchoolId &&
+        (!target.schoolId || target.schoolId !== requesterSchoolId)
+      ) {
         throw new ForbiddenException(
           'Không có quyền chỉnh sửa tài khoản thuộc trường khác.',
         );
@@ -284,6 +297,12 @@ export class UsersService {
       }
     }
 
+    const currentPassword =
+      'currentPassword' in data && typeof data.currentPassword === 'string'
+        ? data.currentPassword
+        : undefined;
+    delete data.currentPassword;
+
     if (
       'password' in data &&
       typeof data.password === 'string' &&
@@ -291,6 +310,20 @@ export class UsersService {
     ) {
       const pepper =
         this.configService.get<string>('PASSWORD_PEPPER') || 'DEFAULT_PEPPER';
+      if (requireCurrentPassword && target.passwordHash) {
+        if (!currentPassword) {
+          throw new BadRequestException(
+            'Vui lòng nhập mật khẩu hiện tại để xác nhận đổi mật khẩu.',
+          );
+        }
+        const isCurrentValid = await bcrypt.compare(
+          currentPassword + pepper,
+          target.passwordHash,
+        );
+        if (!isCurrentValid) {
+          throw new BadRequestException('Mật khẩu hiện tại không chính xác.');
+        }
+      }
       data.passwordHash = await bcrypt.hash(data.password + pepper, 10);
       data.mustChangePassword = false;
       data.refreshTokenHash = null; // BR-AUTH-001: Revoke active sessions on password change
@@ -321,7 +354,10 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy người dùng.');
     }
     if (requesterRole === Role.SCHOOL_ADMIN) {
-      if (requesterSchoolId && target.schoolId !== requesterSchoolId) {
+      if (
+        requesterSchoolId &&
+        (!target.schoolId || target.schoolId !== requesterSchoolId)
+      ) {
         throw new ForbiddenException(
           'Không có quyền xóa tài khoản thuộc trường khác.',
         );

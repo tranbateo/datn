@@ -49,14 +49,16 @@ export class AuthService {
     });
   }
 
-  async sendEmailOtp(_dto: RegisterDto) {
+  sendEmailOtp(_dto: RegisterDto) {
+    void _dto;
     // BR-AUTH-003: Public registration is closed
     throw new ForbiddenException(
       'Hệ thống hiện không mở đăng ký tự do. Tài khoản được cấp bởi Quản trị viên Nhà trường.',
     );
   }
 
-  async verifyEmailOtp(_dto: VerifyOtpDto) {
+  verifyEmailOtp(_dto: VerifyOtpDto) {
+    void _dto;
     throw new ForbiddenException(
       'Hệ thống hiện không mở đăng ký tự do. Tài khoản được cấp bởi Quản trị viên Nhà trường.',
     );
@@ -81,15 +83,16 @@ export class AuthService {
 
     let whereCondition: any = { OR: orConditions };
 
-    if (schoolCode) {
+    if (schoolCode && schoolCode.trim()) {
       const school = await this.prisma.school.findUnique({
         where: { code: schoolCode.trim() },
       });
-      if (school) {
-        whereCondition = {
-          AND: [{ schoolId: school.id }, { OR: orConditions }],
-        };
+      if (!school) {
+        throw new UnauthorizedException('INVALID_SCHOOL_CODE');
       }
+      whereCondition = {
+        AND: [{ schoolId: school.id }, { OR: orConditions }],
+      };
     }
 
     const user = await this.prisma.user.findFirst({
@@ -312,7 +315,8 @@ export class AuthService {
       mustChangePassword,
     };
     const plainToken = crypto.randomBytes(32).toString('hex');
-    const refreshToken = `${userId}.${plainToken}`;
+    const expiresAtMs = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days (BR-AUTH-001)
+    const refreshToken = `${userId}.${expiresAtMs}.${plainToken}`;
     const refreshTokenHash = crypto
       .createHash('sha256')
       .update(refreshToken)
@@ -340,11 +344,18 @@ export class AuthService {
   async refreshTokens(dto: { refreshToken: string }) {
     const { refreshToken } = dto;
     const parts = refreshToken.split('.');
-    if (parts.length !== 2) {
+    if (parts.length !== 2 && parts.length !== 3) {
       throw new UnauthorizedException('INVALID_REFRESH_TOKEN');
     }
 
     const userId = parts[0];
+    if (parts.length === 3) {
+      const expiresAtMs = Number(parts[1]);
+      if (!Number.isFinite(expiresAtMs) || Date.now() > expiresAtMs) {
+        throw new UnauthorizedException('REFRESH_TOKEN_EXPIRED');
+      }
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -359,12 +370,14 @@ export class AuthService {
     if (!user.isActive) {
       throw new UnauthorizedException('ACCOUNT_DISABLED');
     }
-    if (user.school && !user.school.isActive) {
+    if (user.school && !user.school.isActive && user.role !== 'ADMIN') {
       throw new UnauthorizedException('SCHOOL_SUSPENDED');
     }
     if (
       user.school?.licenseExpiresAt &&
-      new Date() > user.school.licenseExpiresAt
+      new Date() > user.school.licenseExpiresAt &&
+      user.role !== 'SCHOOL_ADMIN' &&
+      user.role !== 'ADMIN'
     ) {
       throw new UnauthorizedException('SCHOOL_LICENSE_EXPIRED');
     }
@@ -389,7 +402,8 @@ export class AuthService {
       mustChangePassword: user.mustChangePassword,
     };
     const plainToken = crypto.randomBytes(32).toString('hex');
-    const newRefreshToken = `${user.id}.${plainToken}`;
+    const newExpiresAtMs = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const newRefreshToken = `${user.id}.${newExpiresAtMs}.${plainToken}`;
     const newRefreshTokenHash = crypto
       .createHash('sha256')
       .update(newRefreshToken)

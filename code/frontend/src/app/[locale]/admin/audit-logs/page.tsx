@@ -43,7 +43,7 @@ export default function AdminAuditLogsPage() {
 
   const filteredLogs = logs.filter((log) => {
     const matchesAction = actionFilter === "ALL" || log.action === actionFilter;
-    const text = `${log.action || ""} ${log.entityType || ""} ${log.user?.fullName || ""} ${log.user?.email || ""} ${JSON.stringify(log.details || {})}`.toLowerCase();
+    const text = `${log.action || ""} ${log.resource || log.entityType || ""} ${log.user?.fullName || ""} ${log.user?.email || ""} ${JSON.stringify(log.details || {})}`.toLowerCase();
     const matchesSearch = !searchQuery.trim() || text.includes(searchQuery.toLowerCase());
     return matchesAction && matchesSearch;
   });
@@ -154,7 +154,7 @@ export default function AdminAuditLogsPage() {
                       </span>
                     </td>
                     <td className="py-4 px-6 text-xs text-gray-600 dark:text-gray-300 font-medium">
-                      <div>{log.entityType || "-"}</div>
+                      <div>{log.resource || log.entityType || "-"}</div>
                       {log.entityId && <div className="text-[11px] text-gray-400 font-mono">{String(log.entityId).slice(0, 12)}</div>}
                     </td>
                     <td className="py-4 px-6">

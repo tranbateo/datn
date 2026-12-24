@@ -215,7 +215,15 @@ export async function fetchApi<T>(
           : `Lỗi máy chủ (${response.status})`;
     const code = typeof errObj?.code === 'string' ? errObj.code : undefined;
 
-    if (response.status === 403 && rawMsg.includes('MUST_CHANGE_PASSWORD')) {
+    const rawErrField =
+      typeof errObj?.error === 'string' ? errObj.error : '';
+
+    if (
+      response.status === 403 &&
+      (rawMsg.includes('MUST_CHANGE_PASSWORD') ||
+        rawErrField.includes('MUST_CHANGE_PASSWORD') ||
+        code === 'MUST_CHANGE_PASSWORD')
+    ) {
       useAuthStore.setState({ mustChangePassword: true });
     }
 

@@ -146,12 +146,12 @@ export default function ParentContactScreen() {
       });
       setError(null);
 
-      if (tList.length > 0) {
-        setPropTeacherId((prev) => prev || tList[0].id);
-      }
-      if (childList.length > 0) {
-        setPropStudentId((prev) => prev || childList[0].id);
-      }
+      setPropTeacherId((prev) =>
+        tList.some((t) => t.id === prev) ? prev : tList[0]?.id || '',
+      );
+      setPropStudentId((prev) =>
+        childList.some((c) => c.id === prev) ? prev : childList[0]?.id || '',
+      );
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : 'Không thể tải danh sách giáo viên.',

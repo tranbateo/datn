@@ -125,7 +125,9 @@ export class SchoolsController {
   @ApiOperation({ summary: 'Preview import file with Dry-run validation' })
   @ApiConsumes('multipart/form-data')
   @Post('import/preview')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   async previewImport(
     @Req() req: RequestWithUser,
     @UploadedFile() file: Express.Multer.File,
@@ -145,7 +147,9 @@ export class SchoolsController {
   @ApiOperation({ summary: 'Execute transactional batch import from Excel' })
   @ApiConsumes('multipart/form-data')
   @Post('import/execute')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   async executeImport(
     @Req() req: RequestWithUser,
     @UploadedFile() file: Express.Multer.File,

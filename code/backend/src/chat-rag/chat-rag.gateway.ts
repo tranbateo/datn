@@ -11,6 +11,9 @@ import { ChatRagService } from './chat-rag.service';
 import { Server, Socket } from 'socket.io';
 import { ChatEvent } from './chat-events.enum';
 import { JwtService } from '@nestjs/jwt';
+import { PrismaService } from '../prisma/prisma.service';
+import { QuotaGuard } from './quota.guard';
+import { Role } from '@prisma/client';
 
 const allowedWsOrigins = (
   process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000'
@@ -32,6 +35,8 @@ export class ChatRagGateway {
   constructor(
     private readonly chatRagService: ChatRagService,
     private readonly jwtService: JwtService,
+    private readonly prisma: PrismaService,
+    private readonly quotaGuard: QuotaGuard,
   ) {}
 
   private extractRequesterId(client: Socket): string | undefined {
@@ -69,6 +74,36 @@ export class ChatRagGateway {
     }
 
     try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: requesterId },
+        select: { id: true, role: true, schoolId: true, isActive: true },
+      });
+      if (!user || !user.isActive) {
+        client.emit(ChatEvent.MESSAGE_ERROR, {
+          sessionId,
+          error: 'Tài khoản không hợp lệ hoặc đã bị khóa.',
+        });
+        return;
+      }
+      if (
+        user.role !== Role.STUDENT &&
+        user.role !== Role.TEACHER &&
+        user.role !== Role.ADMIN &&
+        user.role !== Role.SCHOOL_ADMIN
+      ) {
+        client.emit(ChatEvent.MESSAGE_ERROR, {
+          sessionId,
+          error: 'Vai trò hiện tại không có quyền sử dụng gia sư AI.',
+        });
+        return;
+      }
+
+      await this.quotaGuard.verifyQuotaForUser({
+        id: user.id,
+        role: user.role,
+        schoolId: user.schoolId,
+      });
+
       await this.chatRagService.sendMessageStream(
         sessionId,
         content,

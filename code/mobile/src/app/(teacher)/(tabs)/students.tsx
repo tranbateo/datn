@@ -199,9 +199,9 @@ export default function TeacherStudentsScreen() {
 
   const handleSaveOverrideScore = async () => {
     if (!editAttempt) return;
-    const numeric = Number(newScore);
-    if (Number.isNaN(numeric) || numeric < 0 || numeric > 100) {
-      Alert.alert('Điểm không hợp lệ', 'Điểm phải nằm trong khoảng 0 đến 100.');
+    const numeric = Math.round(Number(newScore));
+    if (!Number.isFinite(numeric) || numeric < 0 || numeric > 100) {
+      Alert.alert('Điểm không hợp lệ', 'Điểm phải là số hợp lệ trong khoảng 0 đến 100.');
       return;
     }
     if (!scoreReason.trim()) {

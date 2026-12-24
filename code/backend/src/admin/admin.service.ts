@@ -6,7 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -477,7 +477,7 @@ export class AdminService {
     // 2. Real 7x6 Activity Heatmap (Mon..Sun x 6 four-hour blocks)
     const dayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
     const rawCounts: number[][] = Array.from({ length: 7 }, () =>
-      Array(6).fill(0),
+      Array<number>(6).fill(0),
     );
     const recordTimestamp = (dt: Date) => {
       const jsDay = dt.getDay(); // 0=Sun..6=Sat
@@ -769,8 +769,10 @@ export class AdminService {
     }
     if (
       schoolId &&
-      ((parent.schoolId && parent.schoolId !== schoolId) ||
-        (student.schoolId && student.schoolId !== schoolId))
+      (!parent.schoolId ||
+        parent.schoolId !== schoolId ||
+        !student.schoolId ||
+        student.schoolId !== schoolId)
     ) {
       throw new ForbiddenException(
         'Không có quyền liên kết tài khoản thuộc trường học khác.',
@@ -852,7 +854,7 @@ export class AdminService {
     if (!parent) {
       throw new NotFoundException('Không tìm thấy phụ huynh.');
     }
-    if (schoolId && parent.schoolId && parent.schoolId !== schoolId) {
+    if (schoolId && (!parent.schoolId || parent.schoolId !== schoolId)) {
       throw new ForbiddenException(
         'Không có quyền thao tác tài khoản của trường khác.',
       );
@@ -971,7 +973,7 @@ export class AdminService {
           },
         },
         _count: {
-          select: { enrollments: true },
+          select: { enrollments: { where: { status: 'ACTIVE' } } },
         },
       },
       orderBy: [{ grade: 'asc' }, { name: 'asc' }],
@@ -988,18 +990,55 @@ export class AdminService {
       academicYearName?: string;
     },
   ) {
-    let academicYear = await this.prisma.academicYear.findFirst({
-      where: { schoolId, isCurrent: true },
-    });
+    if (dto.homeroomTeacherId) {
+      const teacher = await this.prisma.user.findUnique({
+        where: { id: dto.homeroomTeacherId },
+        select: { id: true, role: true, schoolId: true },
+      });
+      if (
+        !teacher ||
+        teacher.role !== Role.TEACHER ||
+        teacher.schoolId !== schoolId
+      ) {
+        throw new ForbiddenException(
+          'Giáo viên chủ nhiệm phải là tài khoản Giáo viên thuộc cùng trường học.',
+        );
+      }
+    }
+
+    const requestedYearName = dto.academicYearName?.trim();
+    let academicYear = requestedYearName
+      ? await this.prisma.academicYear.findFirst({
+          where: { schoolId, name: requestedYearName },
+        })
+      : await this.prisma.academicYear.findFirst({
+          where: { schoolId, isCurrent: true },
+        });
     if (!academicYear) {
       academicYear = await this.prisma.academicYear.create({
         data: {
           schoolId,
-          name: dto.academicYearName || '2025-2026',
-          isCurrent: true,
+          name: requestedYearName || '2025-2026',
+          isCurrent: !requestedYearName,
         },
       });
     }
+
+    const school = await this.prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { code: true },
+    });
+    const codePrefix = school?.code
+      ? `${school.code.replace(/\s+/g, '')}-`
+      : '';
+    const baseInviteCode = `${codePrefix}${dto.name.replace(/\s+/g, '')}-${academicYear.name}`;
+    const existingInvite = await this.prisma.class.findUnique({
+      where: { inviteCode: baseInviteCode },
+      select: { id: true },
+    });
+    const inviteCode = existingInvite
+      ? `${baseInviteCode}-${Math.floor(100 + Math.random() * 900)}`
+      : baseInviteCode;
 
     const newClass = await this.prisma.class.create({
       data: {
@@ -1008,7 +1047,7 @@ export class AdminService {
         name: dto.name,
         grade: Number(dto.grade),
         homeroomTeacherId: dto.homeroomTeacherId || null,
-        inviteCode: `${dto.name.replace(/\s+/g, '')}-${academicYear.name}`,
+        inviteCode,
         status: 'ACTIVE',
       },
     });
@@ -1041,6 +1080,22 @@ export class AdminService {
       throw new ForbiddenException(
         'Không có quyền chỉnh sửa lớp của trường khác.',
       );
+    }
+
+    if (dto.homeroomTeacherId) {
+      const teacher = await this.prisma.user.findUnique({
+        where: { id: dto.homeroomTeacherId },
+        select: { id: true, role: true, schoolId: true },
+      });
+      if (
+        !teacher ||
+        teacher.role !== Role.TEACHER ||
+        teacher.schoolId !== existing.schoolId
+      ) {
+        throw new ForbiddenException(
+          'Giáo viên chủ nhiệm phải là tài khoản Giáo viên thuộc cùng trường học.',
+        );
+      }
     }
 
     const updated = await this.prisma.class.update({
@@ -1077,7 +1132,7 @@ export class AdminService {
           },
         },
         _count: {
-          select: { enrollments: true },
+          select: { enrollments: { where: { status: 'ACTIVE' } } },
         },
       },
     });
@@ -1136,11 +1191,24 @@ export class AdminService {
       );
     }
 
-    const subject = await this.prisma.subject.findUnique({
-      where: { id: dto.subjectId },
-    });
+    const [subject, teacher] = await Promise.all([
+      this.prisma.subject.findUnique({ where: { id: dto.subjectId } }),
+      this.prisma.user.findUnique({
+        where: { id: dto.teacherId },
+        select: { id: true, role: true, schoolId: true },
+      }),
+    ]);
     if (!subject) {
       throw new NotFoundException('Không tìm thấy môn học.');
+    }
+    if (
+      !teacher ||
+      teacher.role !== Role.TEACHER ||
+      teacher.schoolId !== existingClass.schoolId
+    ) {
+      throw new ForbiddenException(
+        'Giáo viên bộ môn phải là tài khoản Giáo viên thuộc cùng trường học.',
+      );
     }
 
     await this.prisma.classSubjectTeacher.upsert({
@@ -1224,7 +1292,7 @@ export class AdminService {
           },
         },
         _count: {
-          select: { enrollments: true },
+          select: { enrollments: { where: { status: 'ACTIVE' } } },
         },
       },
     });
@@ -1289,7 +1357,7 @@ export class AdminService {
           },
         },
         _count: {
-          select: { enrollments: true },
+          select: { enrollments: { where: { status: 'ACTIVE' } } },
         },
       },
     });
@@ -1507,7 +1575,12 @@ export class AdminService {
     return subject;
   }
 
-  async deleteSubject(actorId: string, id: string) {
+  async deleteSubject(actorId: string, id: string, actorRole?: Role) {
+    if (actorRole && actorRole !== Role.ADMIN) {
+      throw new ForbiddenException(
+        'Môn học chuẩn là dữ liệu dùng chung toàn hệ thống. Chỉ Quản trị hệ thống (ADMIN) mới có quyền xóa.',
+      );
+    }
     const existing = await this.prisma.subject.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException('Không tìm thấy môn học.');
@@ -1546,7 +1619,8 @@ export class AdminService {
     if (
       schoolId &&
       (targetClass.schoolId !== schoolId ||
-        (targetStudent.schoolId && targetStudent.schoolId !== schoolId))
+        !targetStudent.schoolId ||
+        targetStudent.schoolId !== schoolId)
     ) {
       throw new ForbiddenException('Không có quyền chuyển lớp khác trường.');
     }
@@ -1637,6 +1711,11 @@ export class AdminService {
     if (!teacher || teacher.role !== Role.TEACHER) {
       throw new NotFoundException('Không tìm thấy giáo viên.');
     }
+    if (schoolId && (!teacher.schoolId || teacher.schoolId !== schoolId)) {
+      throw new ForbiddenException(
+        'Không có quyền phân công giáo viên thuộc trường khác.',
+      );
+    }
 
     const targetSchoolId = schoolId || teacher.schoolId || null;
 
@@ -1687,7 +1766,7 @@ export class AdminService {
       select: { id: true, title: true, schoolId: true },
     });
     if (!course) throw new NotFoundException('Không tìm thấy khóa học.');
-    if (schoolId && course.schoolId && course.schoolId !== schoolId) {
+    if (schoolId && (!course.schoolId || course.schoolId !== schoolId)) {
       throw new ForbiddenException(
         'Không có quyền xóa khóa học của trường khác.',
       );
@@ -1770,7 +1849,7 @@ export class AdminService {
 
     const quiz = await this.prisma.quiz.findUnique({ where: { id: quizId } });
     if (!quiz) throw new NotFoundException('Không tìm thấy đề thi.');
-    if (schoolId && quiz.schoolId && quiz.schoolId !== schoolId) {
+    if (schoolId && (!quiz.schoolId || quiz.schoolId !== schoolId)) {
       throw new ForbiddenException(
         'Không có quyền kiểm duyệt đề của trường khác.',
       );
@@ -1802,7 +1881,7 @@ export class AdminService {
       select: { id: true, title: true, schoolId: true },
     });
     if (!quiz) throw new NotFoundException('Không tìm thấy đề thi.');
-    if (schoolId && quiz.schoolId && quiz.schoolId !== schoolId) {
+    if (schoolId && (!quiz.schoolId || quiz.schoolId !== schoolId)) {
       throw new ForbiddenException(
         'Không có quyền xóa đề thi của trường khác.',
       );
@@ -1986,7 +2065,7 @@ export class AdminService {
       }
       recipientIds = Array.from(idSet);
     } else {
-      const whereUser: any = {
+      const whereUser: Prisma.UserWhereInput = {
         ...(schoolId ? { schoolId } : {}),
         isActive: true,
       };
@@ -2180,8 +2259,30 @@ export class AdminService {
     dto: CreateUserDto,
     actorSchoolId?: string | null,
     actorId?: string,
+    actorRole?: Role,
   ) {
+    if (
+      (actorRole === Role.SCHOOL_ADMIN ||
+        (actorSchoolId && actorRole !== Role.ADMIN)) &&
+      dto.role === Role.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Quản trị trường không có quyền tạo tài khoản Quản trị hệ thống (ADMIN).',
+      );
+    }
     const schoolId = actorSchoolId || dto.schoolId || null;
+
+    if (dto.classId && schoolId) {
+      const targetClass = await this.prisma.class.findUnique({
+        where: { id: dto.classId },
+        select: { id: true, schoolId: true },
+      });
+      if (!targetClass || targetClass.schoolId !== schoolId) {
+        throw new ForbiddenException(
+          'Lớp học không tồn tại hoặc không thuộc trường của bạn.',
+        );
+      }
+    }
 
     if (dto.email) {
       const existing = await this.prisma.user.findUnique({
@@ -2272,12 +2373,22 @@ export class AdminService {
     dto: UpdateUserDto,
     actorSchoolId?: string | null,
     actorId?: string,
+    actorRole?: Role,
   ) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Không tìm thấy User');
-    if (actorSchoolId && user.schoolId !== actorSchoolId) {
+    if (actorSchoolId && (!user.schoolId || user.schoolId !== actorSchoolId)) {
       throw new ForbiddenException(
         'Không có quyền chỉnh sửa tài khoản của trường khác.',
+      );
+    }
+    if (
+      (actorRole === Role.SCHOOL_ADMIN ||
+        (actorSchoolId && actorRole !== Role.ADMIN)) &&
+      (user.role === Role.ADMIN || dto.role === Role.ADMIN)
+    ) {
+      throw new ForbiddenException(
+        'Quản trị trường không có quyền thao tác hoặc cấp vai trò Quản trị hệ thống (ADMIN).',
       );
     }
 
@@ -2509,7 +2620,7 @@ export class AdminService {
       throw new NotFoundException('Không tìm thấy tài khoản người dùng.');
     }
 
-    if (actorSchoolId && user.schoolId && user.schoolId !== actorSchoolId) {
+    if (actorSchoolId && (!user.schoolId || user.schoolId !== actorSchoolId)) {
       throw new ForbiddenException(
         'Không có quyền cấp lại mật khẩu cho tài khoản của trường khác.',
       );

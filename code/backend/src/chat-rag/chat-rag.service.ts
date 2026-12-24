@@ -14,9 +14,11 @@ import {
   AiChatModelAdapter,
   createChatModelAdapter,
   createEmbeddingsAdapter,
+  isSelfHostedAiEnabled,
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
 import { detectOutOfGradeQuery } from './curriculum-guardrail';
+import { getVietnamTodayDate } from './quota.guard';
 
 export interface RagCitation {
   documentId?: string;
@@ -158,8 +160,10 @@ export class ChatRagService {
   private getModelForSchool(
     customApiKey?: string | null,
     aiProvider?: string | null,
+    isVisionTask = false,
   ): AiChatModelAdapter {
     if (
+      isVisionTask ||
       (customApiKey && customApiKey.trim()) ||
       (aiProvider && aiProvider.trim())
     ) {
@@ -167,6 +171,7 @@ export class ChatRagService {
         schoolCustomApiKey: customApiKey,
         schoolAiProvider: aiProvider,
         maxOutputTokens: 2048,
+        isVisionTask,
       });
     }
     return this.model;
@@ -420,9 +425,25 @@ export class ChatRagService {
     lockedSubjectName?: string | null,
   ): string[] {
     const q = query.toLowerCase();
+    // Tránh nhầm từ ghép chứa "toán" không phải môn Toán (VD: "thanh toán" trong GDCD, "kế toán")
+    const sanitizedForMath = q.replace(
+      /\b(?:thanh|kế|dự|quyết|hạch|tính)\s*toán\b/gi,
+      '',
+    );
     const matched: string[] = [];
     for (const item of this.subjectKeywordMap) {
-      if (item.keywords.some((kw) => q.includes(kw))) {
+      const targetText = item.name === 'Toán' ? sanitizedForMath : q;
+      const hit = item.keywords.some((kw) => {
+        // KHTN 6 học Trái Đất & bầu trời; KHTN 8 học Mạch điện -> không coi là lạc môn khi đang ở phiên KHTN
+        if (
+          lockedSubjectName === 'Khoa học tự nhiên' &&
+          (kw === 'trái đất' || kw === 'mạch điện')
+        ) {
+          return false;
+        }
+        return targetText.includes(kw);
+      });
+      if (hit) {
         matched.push(item.name);
       }
     }
@@ -781,29 +802,61 @@ export class ChatRagService {
     const isVectorSearchConfigured =
       Boolean(supabaseUrl) &&
       !supabaseUrl.includes('placeholder') &&
-      process.env.AI_PROVIDER !== 'OLLAMA';
+      !isSelfHostedAiEnabled();
 
     if (isVectorSearchConfigured) {
       try {
-        const searchPromises = courseIds
-          .slice(0, 5)
-          .map((cid) =>
-            this.vectorStore.similaritySearch(query, 2, { courseId: cid }),
-          );
-        const allDocsArrays = await Promise.all(searchPromises);
-        const docs = allDocsArrays.flat().slice(0, 4);
+        // BR-RAG-001: Chỉ cho phép trích xuất vector từ tài liệu đã xuất bản (không lấy UNPUBLISHED / ARCHIVED / FAILED)
+        const publishedDocs = await this.prisma.document.findMany({
+          where: {
+            courseId: { in: courseIds },
+            status: {
+              notIn: [
+                'Failed',
+                'FAILED',
+                'UNPUBLISHED',
+                'ARCHIVED',
+                'Pending',
+                'Processing',
+              ],
+            },
+          },
+          select: { id: true, fileName: true },
+        });
+        const publishedIds = new Set(publishedDocs.map((d) => d.id));
+        const publishedNames = new Set(publishedDocs.map((d) => d.fileName));
 
-        if (docs.length > 0) {
-          contextDocs = docs.map((doc) => doc.pageContent).join('\n\n');
-          docs.forEach((doc) => {
-            citations.push({
-              fileName: doc.metadata?.fileName || 'Tài liệu học tập lớp học',
-              courseId: doc.metadata?.courseId,
-              page: doc.metadata?.loc?.pageNumber || 1,
-              snippet: doc.pageContent.substring(0, 160).trim() + '...',
+        if (publishedIds.size > 0) {
+          const searchPromises = courseIds
+            .slice(0, 5)
+            .map((cid) =>
+              this.vectorStore.similaritySearch(query, 2, { courseId: cid }),
+            );
+          const allDocsArrays = await Promise.all(searchPromises);
+          const docs = allDocsArrays
+            .flat()
+            .filter((doc) => {
+              const docId = doc.metadata?.documentId as string | undefined;
+              const fileName = doc.metadata?.fileName as string | undefined;
+              if (docId) return publishedIds.has(docId);
+              if (fileName) return publishedNames.has(fileName);
+              return false;
+            })
+            .slice(0, 4);
+
+          if (docs.length > 0) {
+            contextDocs = docs.map((doc) => doc.pageContent).join('\n\n');
+            docs.forEach((doc) => {
+              citations.push({
+                documentId: doc.metadata?.documentId,
+                fileName: doc.metadata?.fileName || 'Tài liệu học tập lớp học',
+                courseId: doc.metadata?.courseId,
+                page: doc.metadata?.loc?.pageNumber || 1,
+                snippet: doc.pageContent.substring(0, 160).trim() + '...',
+              });
             });
-          });
-          return { contextDocs, citations, bestLessonScore: 10 };
+            return { contextDocs, citations, bestLessonScore: 10 };
+          }
         }
       } catch {
         // Fall through to structured Prisma curriculum & document retrieval below
@@ -1306,12 +1359,14 @@ export class ChatRagService {
     userId: string,
     schoolId: string | null,
     estimatedTokens: number,
+    awardXp = true,
   ) {
     try {
-      await this.gamificationService.addXp(userId, 2);
+      if (awardXp) {
+        await this.gamificationService.addXp(userId, 2);
+      }
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      const today = getVietnamTodayDate();
 
       await this.prisma.aiTokenUsage.upsert({
         where: {
@@ -1352,7 +1407,16 @@ export class ChatRagService {
     const session = await this.prisma.chatSession.findUnique({
       where: { id: sessionId },
       include: {
-        user: { include: { school: true } },
+        user: {
+          include: {
+            school: true,
+            classEnrollments: {
+              where: { status: 'ACTIVE' },
+              include: { class: true },
+              take: 1,
+            },
+          },
+        },
         subject: true,
       },
     });
@@ -1389,12 +1453,15 @@ export class ChatRagService {
 
     let aiResponseText = '';
     let citations: RagCitation[] = [];
+    let shouldAwardXp = false;
 
     try {
       const numericGrade =
         typeof session.user?.grade === 'number'
           ? session.user.grade
-          : (session.subject?.grade ?? null);
+          : (session.user?.classEnrollments?.[0]?.class?.grade ??
+            session.subject?.grade ??
+            null);
       const userGrade = numericGrade || 'THCS/THPT';
       const resolved = await this.resolveSessionSubject(
         sessionId,
@@ -1509,6 +1576,7 @@ export class ChatRagService {
           const activeModel = this.getModelForSchool(
             session.user?.school?.customApiKey,
             session.user?.school?.aiProvider,
+            Boolean(imageUrl),
           );
 
           const chatHistoryMessages = priorHistory
@@ -1544,22 +1612,32 @@ export class ChatRagService {
             )
           ) {
             citations = [];
+          } else if (aiResponseText.trim().length > 0) {
+            shouldAwardXp = true;
           }
         }
       }
     } catch (error: any) {
       console.error('AI Error:', error);
-      aiResponseText =
-        'Xin lỗi, hệ thống AI đang tạm thời gián đoạn kết nối. Bạn vui lòng thử lại sau ít phút nhé!';
+      const errMsg =
+        error instanceof Error &&
+        /chỉ hỗ trợ văn bản|vision/i.test(error.message)
+          ? error.message
+          : 'Xin lỗi, hệ thống AI đang tạm thời gián đoạn kết nối. Bạn vui lòng thử lại sau ít phút nhé!';
+      aiResponseText = errMsg;
     }
 
     const cleanedAiResponse = stripReasoningBlocks(aiResponseText);
+    const finalContent =
+      cleanedAiResponse ||
+      aiResponseText.trim() ||
+      'Thầy/Cô AI chưa nhận được phản hồi đầy đủ từ máy chủ. Em vui lòng thử gửi lại câu hỏi nhé!';
 
     const aiMsg = await this.prisma.chatMessage.create({
       data: {
         sessionId,
         role: 'assistant',
-        content: cleanedAiResponse || aiResponseText,
+        content: finalContent,
         citations: citations.length > 0 ? (citations as any) : undefined,
       },
     });
@@ -1574,12 +1652,13 @@ export class ChatRagService {
 
     const estimatedTokens = Math.max(
       150,
-      Math.round((content.length + aiResponseText.length) / 3),
+      Math.round((content.length + finalContent.length) / 3),
     );
     await this.recordUsageAndXp(
       session.userId,
       session.user?.schoolId || null,
       estimatedTokens,
+      shouldAwardXp,
     );
 
     return { userMsg, aiMsg, citations };
@@ -1595,7 +1674,16 @@ export class ChatRagService {
     const session = await this.prisma.chatSession.findUnique({
       where: { id: sessionId },
       include: {
-        user: { include: { school: true } },
+        user: {
+          include: {
+            school: true,
+            classEnrollments: {
+              where: { status: 'ACTIVE' },
+              include: { class: true },
+              take: 1,
+            },
+          },
+        },
         subject: true,
       },
     });
@@ -1628,12 +1716,15 @@ export class ChatRagService {
 
     let aiResponseText = '';
     let citations: RagCitation[] = [];
+    let shouldAwardXp = false;
 
     try {
       const numericGrade =
         typeof session.user?.grade === 'number'
           ? session.user.grade
-          : (session.subject?.grade ?? null);
+          : (session.user?.classEnrollments?.[0]?.class?.grade ??
+            session.subject?.grade ??
+            null);
       const userGrade = numericGrade || 'THCS/THPT';
       const resolved = await this.resolveSessionSubject(
         sessionId,
@@ -1751,6 +1842,7 @@ export class ChatRagService {
           const activeModel = this.getModelForSchool(
             session.user?.school?.customApiKey,
             session.user?.school?.aiProvider,
+            Boolean(imageUrl),
           );
 
           const chatHistoryMessages = priorHistory
@@ -1787,24 +1879,40 @@ export class ChatRagService {
             )
           ) {
             citations = [];
+          } else if (aiResponseText.trim().length > 0) {
+            shouldAwardXp = true;
           }
         }
       }
     } catch (error: any) {
       console.error('AI Stream Error:', error);
-      const errorMsg =
-        'Xin lỗi, hệ thống AI đang tạm thời gián đoạn kết nối. Bạn vui lòng thử lại sau nhé!';
-      aiResponseText = errorMsg;
-      onChunk(errorMsg);
+      const customErrMsg =
+        error instanceof Error &&
+        /chỉ hỗ trợ văn bản|vision/i.test(error.message)
+          ? error.message
+          : 'Xin lỗi, hệ thống AI đang tạm thời gián đoạn kết nối. Bạn vui lòng thử lại sau nhé!';
+      if (aiResponseText.trim().length > 0) {
+        const suffix =
+          '\n\n*(Kết nối AI bị gián đoạn giữa chừng. Em có thể nhắn "tiếp tục" để Thầy/Cô viết nốt nhé!)*';
+        aiResponseText += suffix;
+        onChunk(suffix);
+      } else {
+        aiResponseText = customErrMsg;
+        onChunk(customErrMsg);
+      }
     }
 
     const cleanedAiResponse = stripReasoningBlocks(aiResponseText);
+    const finalContent =
+      cleanedAiResponse ||
+      aiResponseText.trim() ||
+      'Thầy/Cô AI chưa nhận được phản hồi đầy đủ từ máy chủ. Em vui lòng thử gửi lại câu hỏi nhé!';
 
     const aiMsg = await this.prisma.chatMessage.create({
       data: {
         sessionId,
         role: 'assistant',
-        content: cleanedAiResponse || aiResponseText,
+        content: finalContent,
         citations: citations.length > 0 ? (citations as any) : undefined,
       },
     });
@@ -1818,12 +1926,13 @@ export class ChatRagService {
 
     const estimatedTokens = Math.max(
       150,
-      Math.round((content.length + aiResponseText.length) / 3),
+      Math.round((content.length + finalContent.length) / 3),
     );
     await this.recordUsageAndXp(
       session.userId,
       session.user?.schoolId || null,
       estimatedTokens,
+      shouldAwardXp,
     );
 
     return { userMsg, aiMsg, citations };

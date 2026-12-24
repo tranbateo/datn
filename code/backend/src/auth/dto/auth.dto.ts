@@ -57,9 +57,10 @@ export class LoginDto {
   @ApiProperty({
     example: 'HS2026-6A01 hoặc user@example.com hoặc 0901234567',
     description: 'Email, Mã học sinh (studentCode) hoặc Số điện thoại',
+    required: false,
   })
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   identifier?: string;
 
   // Support legacy "email" field from older clients

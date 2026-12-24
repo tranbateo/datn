@@ -3,6 +3,8 @@ import {
   stripRedundantSubjectPreamble,
   sanitizeCjkLeakage,
   shouldEnableQwenThinking,
+  extractBalancedJson,
+  isSafeCustomAiUrl,
   isSelfHostedAiEnabled,
   isGroqAiEnabled,
   createChatModelAdapter,
@@ -10,6 +12,7 @@ import {
   OllamaChatModel,
   OllamaEmbeddingsAdapter,
 } from './ai-provider.adapter';
+import { detectOutOfGradeQuery } from '../chat-rag/curriculum-guardrail';
 
 describe('AiProviderAdapter (Qwen3-8B / Ollama & Gemini)', () => {
   const originalEnv = process.env;
@@ -337,6 +340,116 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
 
       expect(combined).toBe('Chào em! Số nguyên tố nhỏ nhất là 2.');
       fetchSpy.mockRestore();
+    });
+  });
+
+  describe('Pre-Defense Regression Suite (AI Vision Fallback, JSON, SSRF & Guardrail)', () => {
+    it('strips italic *Nguồn tham khảo: [...]* lines cleanly', () => {
+      const raw =
+        'Chào em! Đây là lời giải chi tiết.\n\n*Nguồn tham khảo: [SGK_Toan_6_Tap_1.pdf - Trang 6]*';
+      expect(stripReasoningBlocks(raw)).toBe(
+        'Chào em! Đây là lời giải chi tiết.',
+      );
+    });
+
+    it('keeps fast non-thinking mode for essay JSON grading prompts', () => {
+      expect(
+        shouldEnableQwenThinking([
+          {
+            role: 'system',
+            content:
+              'Bạn là hệ thống chấm bài tự luận công tâm. Chỉ trả về một đối tượng JSON hợp lệ bằng tiếng Việt.',
+          },
+          {
+            role: 'user',
+            content:
+              'Đề bài: Tính x + 2 = 5. Bài làm của học sinh: x = 3. CHỈ trả về một đối tượng JSON hợp lệ.',
+          },
+        ]),
+      ).toBe(false);
+    });
+
+    it('extracts balanced JSON cleanly even with trailing commentary or <think> tags', () => {
+      const messy =
+        '<think>nháp</think>\n```json\n{"isCorrect": true, "errorAnalysis": null}\n```\nChúc em học tốt {extra}!';
+      expect(JSON.parse(extractBalancedJson(messy))).toEqual({
+        isCorrect: true,
+        errorAnalysis: null,
+      });
+    });
+
+    it('blocks private/loopback/metadata SSRF URLs while allowing public HTTPS tunnels', () => {
+      expect(isSafeCustomAiUrl('https://colab-demo.trycloudflare.com')).toBe(
+        true,
+      );
+      expect(isSafeCustomAiUrl('http://127.0.0.1:11434')).toBe(false);
+      expect(isSafeCustomAiUrl('http://169.254.169.254/latest/meta-data')).toBe(
+        false,
+      );
+      expect(isSafeCustomAiUrl('http://10.0.0.5:8080')).toBe(false);
+    });
+
+    it('delegates OllamaChatModel image_url (both string and object) to visionFallbackAdapter', async () => {
+      const visionFallback = {
+        invoke: jest.fn().mockResolvedValue({ content: 'Ảnh bài tập hợp lệ' }),
+        stream: jest.fn(),
+      };
+      const model = new OllamaChatModel({
+        baseUrl: 'https://colab-demo.trycloudflare.com',
+        model: 'qwen3-8b-ai-tutor-vn',
+        visionFallbackAdapter: visionFallback,
+      });
+      const res = await model.invoke([
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Đọc ảnh TKB' },
+            { type: 'image_url', image_url: 'data:image/png;base64,AAAA' },
+          ],
+        },
+      ]);
+      expect(res.content).toBe('Ảnh bài tập hợp lệ');
+      expect(visionFallback.invoke).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not falsely block valid curriculum questions in detectOutOfGradeQuery', () => {
+      expect(
+        detectOutOfGradeQuery(9, 'Toán', 'Em muốn ôn thi vào lớp 10 môn Toán')
+          .isOutOfGrade,
+      ).toBe(false);
+      expect(
+        detectOutOfGradeQuery(
+          7,
+          'Toán',
+          'Tìm x, y biết x/3 = y/5 và x + y = 24',
+        ).isOutOfGrade,
+      ).toBe(false);
+      expect(
+        detectOutOfGradeQuery(
+          6,
+          'Tiếng Anh',
+          'Giải thích cho em thì quá khứ đơn (Past Simple) Unit 9',
+        ).isOutOfGrade,
+      ).toBe(false);
+      expect(
+        detectOutOfGradeQuery(
+          6,
+          'Khoa học tự nhiên',
+          'Quá trình quang hợp diễn ra ở bào quan nào của tế bào thực vật?',
+        ).isOutOfGrade,
+      ).toBe(false);
+      expect(
+        detectOutOfGradeQuery(
+          7,
+          'Khoa học tự nhiên',
+          'Nguyên tử có tối đa bao nhiêu electron ở lớp 1 và lớp 2?',
+        ).isOutOfGrade,
+      ).toBe(false);
+      // Still catches true out-of-grade questions (including unaccented Vietnamese!)
+      expect(
+        detectOutOfGradeQuery(7, 'Toán', 'Tinh dao ham cua ham so y = x^3')
+          .isOutOfGrade,
+      ).toBe(true);
     });
   });
 });

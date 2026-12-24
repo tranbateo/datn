@@ -10,7 +10,9 @@ export async function middleware(request: NextRequest) {
   const method = request.method;
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const origin = request.headers.get('origin');
+    const referer = request.headers.get('referer');
     const host = request.headers.get('host');
+    const secFetchSite = request.headers.get('sec-fetch-site');
 
     if (origin && host) {
       try {
@@ -21,6 +23,23 @@ export async function middleware(request: NextRequest) {
       } catch {
         return new NextResponse('CSRF Error: Malformed Origin', { status: 403 });
       }
+    } else if (referer && host) {
+      try {
+        const refererHost = new URL(referer).host;
+        if (refererHost !== host) {
+          return new NextResponse('CSRF Error: Invalid Referer', { status: 403 });
+        }
+      } catch {
+        return new NextResponse('CSRF Error: Malformed Referer', { status: 403 });
+      }
+    } else if (
+      secFetchSite &&
+      secFetchSite !== 'same-origin' &&
+      secFetchSite !== 'none'
+    ) {
+      return new NextResponse('CSRF Error: Cross-site request blocked', {
+        status: 403,
+      });
     }
   }
 

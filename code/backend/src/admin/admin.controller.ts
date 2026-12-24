@@ -240,7 +240,7 @@ export class AdminController {
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
   ) {
-    return this.adminService.deleteSubject(req.user.id, id);
+    return this.adminService.deleteSubject(req.user.id, id, req.user.role);
   }
 
   @Post('students/:studentId/transfer-class')
@@ -372,7 +372,12 @@ export class AdminController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateUserDto,
   ) {
-    return this.adminService.createUser(dto, req.user.schoolId, req.user.id);
+    return this.adminService.createUser(
+      dto,
+      req.user.schoolId,
+      req.user.id,
+      req.user.role,
+    );
   }
 
   @Put('users/:id')
@@ -386,6 +391,7 @@ export class AdminController {
       dto,
       req.user.schoolId,
       req.user.id,
+      req.user.role,
     );
   }
 

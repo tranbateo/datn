@@ -21,6 +21,8 @@ import {
   AiChatModelAdapter,
   createChatModelAdapter,
   createEmbeddingsAdapter,
+  extractBalancedJson,
+  isSelfHostedAiEnabled,
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
 import {
@@ -174,12 +176,97 @@ export class QuizService {
     return this.prisma.quiz.create({ data: createData });
   }
 
+  private async resolveStudentOfficialGrade(
+    user?: UserContext,
+  ): Promise<number | null> {
+    if (!user || user.role !== Role.STUDENT) return null;
+    if (typeof user.grade === 'number') return user.grade;
+    const userId = user.id || user.userId;
+    if (!userId) return null;
+    const student = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        grade: true,
+        classEnrollments: {
+          where: { status: 'ACTIVE' },
+          take: 1,
+          select: { class: { select: { grade: true } } },
+        },
+      },
+    });
+    return (
+      student?.classEnrollments?.[0]?.class?.grade ?? student?.grade ?? null
+    );
+  }
+
+  private async assertTeacherCanManageQuiz(
+    existingQuiz: {
+      schoolId: string | null;
+      subjectId: string | null;
+      grade: number | null;
+    },
+    user?: UserContext,
+  ) {
+    if (!user || user.role === Role.ADMIN) return;
+    if (
+      user.schoolId &&
+      existingQuiz.schoolId &&
+      existingQuiz.schoolId !== user.schoolId
+    ) {
+      throw new ForbiddenException(
+        'Không có quyền thao tác bài kiểm tra của trường khác.',
+      );
+    }
+    if (user.role === Role.SCHOOL_ADMIN && !existingQuiz.schoolId) {
+      throw new ForbiddenException(
+        'Quản trị trường không thể sửa/xóa bài kiểm tra chuẩn toàn hệ thống.',
+      );
+    }
+    if (user.role === Role.TEACHER) {
+      if (!existingQuiz.schoolId) {
+        throw new ForbiddenException(
+          'Giáo viên không có quyền chỉnh sửa hoặc xóa đề chuẩn dùng chung của hệ thống.',
+        );
+      }
+      const teacherId = user.id || user.userId;
+      if (teacherId && existingQuiz.subjectId) {
+        const [teachesSubject, homeroomForGrade] = await Promise.all([
+          this.prisma.classSubjectTeacher.findFirst({
+            where: { teacherId, subjectId: existingQuiz.subjectId },
+            select: { id: true },
+          }),
+          existingQuiz.grade
+            ? this.prisma.class.findFirst({
+                where: {
+                  homeroomTeacherId: teacherId,
+                  grade: existingQuiz.grade,
+                },
+                select: { id: true },
+              })
+            : Promise.resolve(null),
+        ]);
+        if (!teachesSubject && !homeroomForGrade) {
+          throw new ForbiddenException(
+            'Bạn không được phân công giảng dạy môn học này nên không thể chỉnh sửa hoặc xóa bài kiểm tra.',
+          );
+        }
+      }
+    }
+  }
+
   async findAll(user?: UserContext) {
     const where: Prisma.QuizWhereInput = {};
-    if (user?.role === Role.STUDENT) {
+    if (user?.role === Role.STUDENT || user?.role === Role.PARENT) {
       where.status = { in: ['PUBLISHED', 'ASSIGNED'] };
+      where.NOT = { title: { startsWith: 'Đề ngẫu nhiên #' } };
       if (user.schoolId) {
         where.OR = [{ schoolId: user.schoolId }, { schoolId: null }];
+      }
+      if (user.role === Role.STUDENT) {
+        const studentGrade = await this.resolveStudentOfficialGrade(user);
+        if (typeof studentGrade === 'number') {
+          where.grade = studentGrade;
+        }
       }
     } else if (user && user.role !== Role.ADMIN && user.schoolId) {
       where.schoolId = user.schoolId;
@@ -189,12 +276,32 @@ export class QuizService {
       where,
       include: { questions: true, subject: true },
       orderBy: { createdAt: 'desc' },
+      take: 50,
     });
 
     return quizzes.map((q) => this.sanitizeQuizForStudent(q, user));
   }
 
   async getChaptersBySubject(subjectId: string, user?: UserContext) {
+    if (user?.role === Role.STUDENT) {
+      const [studentGrade, subject] = await Promise.all([
+        this.resolveStudentOfficialGrade(user),
+        this.prisma.subject.findUnique({
+          where: { id: subjectId },
+          select: { grade: true },
+        }),
+      ]);
+      if (
+        typeof studentGrade === 'number' &&
+        subject &&
+        subject.grade !== studentGrade
+      ) {
+        throw new ForbiddenException(
+          `Môn học này thuộc Khối ${subject.grade}, không thuộc khối lớp hiện tại của bạn.`,
+        );
+      }
+    }
+
     const courseWhere: Prisma.CourseWhereInput = { subjectId };
     if (user?.role !== Role.ADMIN && user?.schoolId) {
       courseWhere.OR = [{ schoolId: user.schoolId }, { schoolId: null }];
@@ -240,9 +347,30 @@ export class QuizService {
   }
 
   async findBySubject(subjectId: string, user?: UserContext) {
-    const where: Prisma.QuizWhereInput = { subjectId };
     if (user?.role === Role.STUDENT) {
+      const [studentGrade, subject] = await Promise.all([
+        this.resolveStudentOfficialGrade(user),
+        this.prisma.subject.findUnique({
+          where: { id: subjectId },
+          select: { grade: true },
+        }),
+      ]);
+      if (
+        typeof studentGrade === 'number' &&
+        subject &&
+        subject.grade !== studentGrade
+      ) {
+        throw new ForbiddenException(
+          `Môn học này thuộc Khối ${subject.grade}, không thuộc khối lớp hiện tại của bạn.`,
+        );
+      }
+    }
+
+    const where: Prisma.QuizWhereInput = { subjectId };
+    if (user?.role === Role.STUDENT || user?.role === Role.PARENT) {
       where.status = { in: ['PUBLISHED', 'ASSIGNED'] };
+      // Tách đề ngẫu nhiên tự luyện để không bao giờ đẩy mất đề chính thức giáo viên giao khỏi danh sách
+      where.NOT = { title: { startsWith: 'Đề ngẫu nhiên #' } };
       if (user.schoolId) {
         where.OR = [{ schoolId: user.schoolId }, { schoolId: null }];
       }
@@ -254,7 +382,7 @@ export class QuizService {
       where,
       include: { questions: true, subject: true },
       orderBy: { createdAt: 'desc' },
-      take: 20,
+      take: 30,
     });
 
     return quizzes.map((q) => this.sanitizeQuizForStudent(q, user));
@@ -271,6 +399,14 @@ export class QuizService {
       if (quiz.status === 'DRAFT' || quiz.status === 'CLOSED') {
         throw new ForbiddenException(
           'Bài kiểm tra này hiện chưa mở hoặc đã đóng.',
+        );
+      }
+    }
+    if (user?.role === Role.STUDENT && quiz.grade) {
+      const studentGrade = await this.resolveStudentOfficialGrade(user);
+      if (typeof studentGrade === 'number' && studentGrade !== quiz.grade) {
+        throw new ForbiddenException(
+          `Bài kiểm tra này dành cho Khối ${quiz.grade}, không thuộc khối lớp hiện tại của bạn.`,
         );
       }
     }
@@ -294,15 +430,7 @@ export class QuizService {
     if (!existingQuiz) {
       throw new NotFoundException('Không tìm thấy bài kiểm tra.');
     }
-    if (
-      user?.schoolId &&
-      existingQuiz.schoolId &&
-      existingQuiz.schoolId !== user.schoolId
-    ) {
-      throw new ForbiddenException(
-        'Không có quyền chỉnh sửa bài kiểm tra của trường khác.',
-      );
-    }
+    await this.assertTeacherCanManageQuiz(existingQuiz, user);
 
     if (data.grade || data.subject?.connect?.id) {
       const newGrade =
@@ -331,15 +459,7 @@ export class QuizService {
     if (!existingQuiz) {
       throw new NotFoundException('Không tìm thấy bài kiểm tra.');
     }
-    if (
-      user?.schoolId &&
-      existingQuiz.schoolId &&
-      existingQuiz.schoolId !== user.schoolId
-    ) {
-      throw new ForbiddenException(
-        'Không có quyền xóa bài kiểm tra của trường khác.',
-      );
-    }
+    await this.assertTeacherCanManageQuiz(existingQuiz, user);
     return this.prisma.quiz.delete({
       where: { id },
     });
@@ -420,13 +540,8 @@ export class QuizService {
         typeof response.content === 'string'
           ? response.content
           : JSON.stringify(response.content);
-      let rawContent = stripReasoningBlocks(contentStr).trim();
-      const firstBracket = rawContent.indexOf('[');
-      const lastBracket = rawContent.lastIndexOf(']');
-      if (firstBracket !== -1 && lastBracket > firstBracket) {
-        rawContent = rawContent.substring(firstBracket, lastBracket + 1);
-      }
-      const parsed = JSON.parse(rawContent);
+      const rawContent = stripReasoningBlocks(contentStr).trim();
+      const parsed = JSON.parse(extractBalancedJson(rawContent));
       if (!Array.isArray(parsed)) return [];
       const seenKeys = new Set<string>();
       const validItems: {
@@ -485,6 +600,15 @@ export class QuizService {
       if (subj) {
         subjectName = subj.name;
         grade = subj.grade;
+      }
+    }
+
+    if (user?.role === Role.STUDENT) {
+      const studentGrade = await this.resolveStudentOfficialGrade(user);
+      if (typeof studentGrade === 'number' && grade !== studentGrade) {
+        throw new ForbiddenException(
+          `Bạn chỉ có thể tạo đề luyện tập trong phạm vi Khối ${studentGrade} của mình.`,
+        );
       }
     }
 
@@ -878,19 +1002,38 @@ export class QuizService {
         .filter(Boolean)
         .join('\n');
 
-      const aiResp = await Promise.race([
-        this.llm.invoke([
-          {
-            role: 'system',
-            content:
-              'Bạn là hệ thống chấm bài tự luận công tâm, chi tiết và chính xác cho học sinh Việt Nam. Chỉ trả về một đối tượng JSON hợp lệ bằng tiếng Việt, không kèm văn bản thừa.',
-          },
-          { role: 'user', content: prompt },
-        ]),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('AI_GRADE_TIMEOUT')), 18000),
-        ),
-      ]);
+      const controller = new AbortController();
+      const timeoutMs = 15_000;
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let aiResp: { content: unknown };
+      try {
+        aiResp = await Promise.race([
+          (
+            this.llm.invoke as (
+              input: unknown,
+              opts?: { signal?: AbortSignal; timeoutMs?: number },
+            ) => Promise<{ content: unknown }>
+          )(
+            [
+              {
+                role: 'system',
+                content:
+                  'Bạn là hệ thống chấm bài tự luận công tâm, chi tiết và chính xác cho học sinh Việt Nam. Chỉ trả về một đối tượng JSON hợp lệ bằng tiếng Việt, không kèm văn bản thừa.',
+              },
+              { role: 'user', content: prompt },
+            ],
+            { signal: controller.signal, timeoutMs },
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => {
+              controller.abort();
+              reject(new Error('AI_GRADE_TIMEOUT'));
+            }, timeoutMs),
+          ),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
 
       const rawText = stripReasoningBlocks(
         typeof aiResp.content === 'string'
@@ -899,10 +1042,10 @@ export class QuizService {
             ? aiResp.content.map((c) => c.text || '').join('')
             : '',
       );
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) return null;
+      const balanced = extractBalancedJson(rawText);
+      if (!balanced.startsWith('{')) return null;
 
-      const parsed = JSON.parse(jsonMatch[0]);
+      const parsed = JSON.parse(balanced);
       if (typeof parsed.isCorrect !== 'boolean') return null;
 
       if (parsed.isCorrect) {
@@ -1080,9 +1223,8 @@ export class QuizService {
     const totalQuestions = quiz.questions.length;
     const subjectName = quiz.subject?.name || 'Tổng hợp';
 
-    const questionResults = [];
-    for (let idx = 0; idx < quiz.questions.length; idx++) {
-      const question = quiz.questions[idx];
+    // Chuẩn bị chấm nhanh toàn bộ câu hỏi và thu thập danh sách câu Tự luận cần AI chấm
+    const evaluatedList = quiz.questions.map((question, idx) => {
       const userAnswerObj = (dto.answers || []).find(
         (a) => a.questionId === question.id,
       );
@@ -1090,10 +1232,9 @@ export class QuizService {
         userAnswerObj?.textAnswer?.trim() ||
         userAnswerObj?.selectedOption?.trim() ||
         null;
-
       const parsedOptions = this.parseOptionsArray(question.options);
       const cleanedContent = cleanStackedQuestionTags(question.content);
-      let evalResult = evaluateAndCorrectQuestion({
+      const evalResult = evaluateAndCorrectQuestion({
         questionContent: cleanedContent,
         options: parsedOptions,
         correctOption: question.correctOption,
@@ -1101,20 +1242,39 @@ export class QuizService {
         userAnswer: rawUserAnswer,
         subjectName,
       });
+      return {
+        idx,
+        question,
+        rawUserAnswer,
+        parsedOptions,
+        cleanedContent,
+        evalResult,
+      };
+    });
 
-      // Nếu là câu Tự luận và học sinh có trả lời -> dùng AI chấm ngữ nghĩa, phân tích lỗi sai & hướng dẫn sửa bài
-      if (parsedOptions.length === 0 && rawUserAnswer) {
+    // Chấm tự luận có kiểm soát đồng thời & ngân sách thời gian tối đa 42s (chống timeout Render / treo Colab)
+    const essayItems = evaluatedList.filter(
+      (item) => item.parsedOptions.length === 0 && Boolean(item.rawUserAnswer),
+    );
+    const essayDeadline = Date.now() + 42_000;
+    const essayConcurrency = isSelfHostedAiEnabled() ? 1 : 3;
+    let essayCursor = 0;
+
+    const runEssayWorker = async () => {
+      while (essayCursor < essayItems.length) {
+        if (Date.now() >= essayDeadline) break;
+        const current = essayItems[essayCursor++];
         const aiGrade = await this.gradeEssayWithAi({
           subjectName,
           grade: quiz.grade,
-          questionContent: cleanedContent,
-          referenceAnswer: question.correctOption,
-          referenceExplanation: question.explanation,
-          studentAnswer: rawUserAnswer,
+          questionContent: current.cleanedContent,
+          referenceAnswer: current.question.correctOption,
+          referenceExplanation: current.question.explanation,
+          studentAnswer: current.rawUserAnswer!,
         });
         if (aiGrade) {
-          evalResult = {
-            ...evalResult,
+          current.evalResult = {
+            ...current.evalResult,
             isCorrect: aiGrade.isCorrect,
             errorAnalysis: aiGrade.errorAnalysis,
             correction: aiGrade.correction,
@@ -1124,12 +1284,26 @@ export class QuizService {
           };
         }
       }
+    };
 
+    if (essayItems.length > 0) {
+      await Promise.all(
+        Array.from(
+          { length: Math.min(essayConcurrency, essayItems.length) },
+          () => runEssayWorker(),
+        ),
+      );
+    }
+
+    const questionResults = evaluatedList.map((item) => {
+      const { idx, question, rawUserAnswer, parsedOptions, cleanedContent } =
+        item;
+      const { evalResult } = item;
       if (evalResult.isCorrect) {
         rawCorrectCount++;
       }
 
-      questionResults.push({
+      return {
         questionNumber: idx + 1,
         questionId: question.id,
         questionContent: cleanedContent,
@@ -1146,24 +1320,62 @@ export class QuizService {
         correctionSteps: evalResult.isCorrect ? [] : evalResult.correctionSteps,
         rememberTip: evalResult.isCorrect ? null : evalResult.rememberTip,
         explanation: evalResult.isCorrect ? null : question.explanation,
-      });
-    }
+      };
+    });
 
     const percentage =
       totalQuestions > 0 ? rawCorrectCount / totalQuestions : 0;
     const normalizedScore = Math.round(percentage * 100);
 
-    const attempt = await this.prisma.quizAttempt.create({
-      data: {
-        ...(dto.attemptId ? { id: dto.attemptId } : {}),
-        quizId,
-        userId,
-        score: normalizedScore,
-        totalQuestions,
-        answers: questionResults,
-        completedAt: new Date(),
-      },
-    });
+    let attempt: { id: string; completedAt: Date | null };
+    try {
+      attempt = await this.prisma.quizAttempt.create({
+        data: {
+          ...(dto.attemptId ? { id: dto.attemptId } : {}),
+          quizId,
+          userId,
+          score: normalizedScore,
+          totalQuestions,
+          answers: questionResults,
+          completedAt: new Date(),
+        },
+      });
+    } catch (err: any) {
+      // BR-QUIZ-002: Chống race condition nộp đúp cùng lúc cùng attemptId
+      if (dto.attemptId && err?.code === 'P2002') {
+        const duplicate = await this.prisma.quizAttempt.findUnique({
+          where: { id: dto.attemptId },
+        });
+        if (
+          duplicate &&
+          duplicate.userId === userId &&
+          duplicate.quizId === quizId
+        ) {
+          const storedResults = Array.isArray(duplicate.answers)
+            ? duplicate.answers
+            : [];
+          const storedCorrect = Math.round(
+            (duplicate.score / 100) * duplicate.totalQuestions,
+          );
+          return {
+            attemptId: duplicate.id,
+            quizId: quiz.id,
+            quizTitle: quiz.title,
+            subjectId: quiz.subjectId || null,
+            subjectName,
+            score: storedCorrect,
+            normalizedScore: duplicate.score,
+            totalQuestions: duplicate.totalQuestions,
+            xpEarned: 0,
+            isPassed: duplicate.score >= 50,
+            isGraduation: quiz.isGraduation,
+            completedAt: duplicate.completedAt,
+            questionResults: storedResults,
+          };
+        }
+      }
+      throw err;
+    }
 
     // BR-XP-001: Award XP once per quiz completion to prevent XP farming on retakes
     const xpEarned = isFirstSubmission ? rawCorrectCount * 10 : 0;
@@ -1313,6 +1525,7 @@ export class QuizService {
           );
         }
       } else if (user.role === Role.TEACHER && requesterId) {
+        const quizSubjectId = attempt.quiz?.subjectId;
         const inClass = await this.prisma.classEnrollment.findFirst({
           where: {
             studentId: attempt.userId,
@@ -1320,7 +1533,14 @@ export class QuizService {
             class: {
               OR: [
                 { homeroomTeacherId: requesterId },
-                { subjectTeachers: { some: { teacherId: requesterId } } },
+                {
+                  subjectTeachers: {
+                    some: {
+                      teacherId: requesterId,
+                      ...(quizSubjectId ? { subjectId: quizSubjectId } : {}),
+                    },
+                  },
+                },
               ],
             },
           },
@@ -1328,7 +1548,7 @@ export class QuizService {
         });
         if (!inClass) {
           throw new ForbiddenException(
-            'Học sinh này không thuộc lớp bạn phụ trách.',
+            'Bạn chỉ được xem bài làm của học sinh thuộc lớp chủ nhiệm hoặc môn học bạn trực tiếp giảng dạy.',
           );
         }
       } else if (user.role === Role.SCHOOL_ADMIN && user.schoolId) {
@@ -1336,7 +1556,10 @@ export class QuizService {
           where: { id: attempt.userId },
           select: { schoolId: true },
         });
-        if (studentOwner?.schoolId && studentOwner.schoolId !== user.schoolId) {
+        if (
+          !studentOwner?.schoolId ||
+          studentOwner.schoolId !== user.schoolId
+        ) {
           throw new ForbiddenException(
             'Không có quyền xem bài làm của trường khác.',
           );
@@ -1462,7 +1685,7 @@ export class QuizService {
   /**
    * Tạo danh sách câu hỏi cho AI Quiz Builder của Giáo viên (hỗ trợ 30 - 50 câu, cả Trắc nghiệm & Tự luận, từ Dễ -> Khó)
    */
-  async generateAiQuiz(dto: GenerateQuizDto) {
+  async generateAiQuiz(dto: GenerateQuizDto, user?: UserContext) {
     const { courseId, subjectId, topic, numQuestions = 35 } = dto;
     const targetCount = Math.min(Math.max(Number(numQuestions) || 35, 1), 60);
 
@@ -1475,11 +1698,23 @@ export class QuizService {
         where: { id: courseId },
         include: { subject: true },
       });
-      if (course) {
-        resolvedSubjectName = course.subject?.name || course.title;
-        resolvedGrade = course.grade || 8;
-        resolvedSubjectId = course.subjectId || resolvedSubjectId;
+      if (!course) {
+        throw new NotFoundException('Không tìm thấy khóa học.');
       }
+      if (
+        user &&
+        user.role !== Role.ADMIN &&
+        user.schoolId &&
+        course.schoolId &&
+        course.schoolId !== user.schoolId
+      ) {
+        throw new ForbiddenException(
+          'Không có quyền tạo đề từ khóa học của trường khác.',
+        );
+      }
+      resolvedSubjectName = course.subject?.name || course.title;
+      resolvedGrade = course.grade || 8;
+      resolvedSubjectId = course.subjectId || resolvedSubjectId;
     } else if (subjectId) {
       const subj = await this.prisma.subject.findUnique({
         where: { id: subjectId },
@@ -1609,13 +1844,8 @@ Yêu cầu định dạng đầu ra phải là JSON thuần túy theo cấu trú
         typeof response.content === 'string'
           ? response.content
           : JSON.stringify(response.content);
-      let rawContent = stripReasoningBlocks(contentStr).trim();
-      const firstBracket = rawContent.indexOf('[');
-      const lastBracket = rawContent.lastIndexOf(']');
-      if (firstBracket !== -1 && lastBracket > firstBracket) {
-        rawContent = rawContent.substring(firstBracket, lastBracket + 1);
-      }
-      const parsedShort = JSON.parse(rawContent.trim());
+      const rawContent = extractBalancedJson(contentStr);
+      const parsedShort = JSON.parse(rawContent);
       if (Array.isArray(parsedShort)) {
         const seenKeys = new Set<string>();
         const validatedShort: ReturnType<

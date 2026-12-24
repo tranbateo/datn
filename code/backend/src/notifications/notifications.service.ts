@@ -77,7 +77,12 @@ export class NotificationsService {
 
     for (const event of upcomingEvents) {
       const title = `Nhắc nhở: Sắp đến giờ học!`;
-      const body = `Sự kiện "${event.title}" sẽ bắt đầu lúc ${event.startTime.toLocaleTimeString()}. Hãy chuẩn bị nhé!`;
+      const vnTime = event.startTime.toLocaleTimeString('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const body = `Sự kiện "${event.title}" sẽ bắt đầu lúc ${vnTime}. Hãy chuẩn bị nhé!`;
       await this.sendPushNotification(event.userId, title, body);
     }
   }

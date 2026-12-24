@@ -136,7 +136,7 @@ export default function ParentContactPage() {
       .filter((teacher) => {
         if (!q) return true;
         return (
-          teacher.fullName.toLowerCase().includes(q) ||
+          (teacher.fullName || '').toLowerCase().includes(q) ||
           teacher.displayRoleSummary.toLowerCase().includes(q) ||
           (teacher.email || '').toLowerCase().includes(q)
         );
@@ -145,7 +145,7 @@ export default function ParentContactPage() {
         if (a.isHomeroomInScope !== b.isHomeroomInScope) {
           return a.isHomeroomInScope ? -1 : 1;
         }
-        return a.fullName.localeCompare(b.fullName, 'vi');
+        return (a.fullName || '').localeCompare(b.fullName || '', 'vi');
       });
 
     return mapped;
@@ -206,13 +206,26 @@ export default function ParentContactPage() {
       return;
     }
 
+    const teacherStudentIds = (effectiveSelectedTeacher?.studentRoles || []).map(
+      (r) => r.studentId,
+    );
+    const resolvedStudentId =
+      studentFilter !== 'ALL' &&
+      (teacherStudentIds.length === 0 || teacherStudentIds.includes(studentFilter))
+        ? studentFilter
+        : proposalStudentId &&
+            (teacherStudentIds.length === 0 ||
+              teacherStudentIds.includes(proposalStudentId))
+          ? proposalStudentId
+          : teacherStudentIds[0] || proposalStudentId || undefined;
+
     setSendingProposal(true);
     try {
       await parentService.createProposal(
         activeTeacherId,
         proposalTitle.trim(),
         proposalContent.trim(),
-        proposalStudentId || undefined,
+        resolvedStudentId,
       );
       setProposalTitle('');
       setProposalContent('');

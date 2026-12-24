@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { decodeJwt } from 'jose';
+import { decodeJwt, jwtVerify } from 'jose';
 
 export async function updateSession(request: NextRequest, response: NextResponse) {
   const token = request.cookies.get('auth-token')?.value;
@@ -10,7 +10,17 @@ export async function updateSession(request: NextRequest, response: NextResponse
 
   if (token) {
     try {
-      const decoded = decodeJwt(token);
+      const jwtSecret = process.env.JWT_SECRET?.trim();
+      let decoded: Record<string, unknown>;
+      if (jwtSecret) {
+        const verified = await jwtVerify(
+          token,
+          new TextEncoder().encode(jwtSecret),
+        );
+        decoded = verified.payload as Record<string, unknown>;
+      } else {
+        decoded = decodeJwt(token) as Record<string, unknown>;
+      }
       const isExpired =
         typeof decoded.exp === 'number' && decoded.exp * 1000 <= Date.now();
       if (!isExpired) {
@@ -19,7 +29,7 @@ export async function updateSession(request: NextRequest, response: NextResponse
         mustChangePassword = Boolean(decoded.mustChangePassword);
       }
     } catch {
-      // Invalid token
+      // Invalid or tampered token
     }
   }
 

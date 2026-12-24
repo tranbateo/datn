@@ -29,6 +29,33 @@ import {
   PENDING_AI_TUTOR_PROMPT_KEY,
 } from "@/lib/format-formula";
 
+function generateUuidV4(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function normalizeQuizOptionText(value?: string | null): string {
+  return String(value || "")
+    .replace(/^[A-Da-d][\.\)\:\-]\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function matchesQuizOption(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  if (a.trim() === b.trim()) return true;
+  const na = normalizeQuizOptionText(a);
+  const nb = normalizeQuizOptionText(b);
+  return Boolean(na && nb && na === nb);
+}
+
 export default function TakeQuizPage() {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -66,6 +93,7 @@ export default function TakeQuizPage() {
   const answersRef = useRef<Record<string, string>>({});
   const quizRef = useRef<Quiz | null>(null);
   const hasSubmittedRef = useRef<boolean>(false);
+  const attemptIdRef = useRef<string>(generateUuidV4());
 
   useEffect(() => {
     answersRef.current = answers;
@@ -115,6 +143,7 @@ export default function TakeQuizPage() {
         });
     } else {
       hasSubmittedRef.current = false;
+      attemptIdRef.current = generateUuidV4();
       setResult(null);
       setAnswers({});
       setExitTerminationNotice(null);
@@ -169,6 +198,7 @@ export default function TakeQuizPage() {
           currentQuiz.id,
           formattedAnswers,
           reason,
+          attemptIdRef.current,
         );
         const resultMap: Record<string, QuestionResult> = {};
         if (Array.isArray(res.questionResults)) {
@@ -639,13 +669,13 @@ export default function TakeQuizPage() {
               {!isEssay ? (
                 <div className="space-y-3">
                   {options.map((opt: string, idx: number) => {
-                    const isSelected = answers[q.id] === opt;
+                    const isSelected = matchesQuizOption(answers[q.id], opt);
                     let optionClass =
                       "border-gray-200 dark:border-gray-700 hover:border-indigo-300";
                     let icon = null;
 
                     if (result) {
-                      const isRightOption = correctOption === opt;
+                      const isRightOption = matchesQuizOption(correctOption, opt);
                       if (isRightOption) {
                         optionClass =
                           "border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20";
@@ -683,7 +713,7 @@ export default function TakeQuizPage() {
                           {isSelected && result && (
                             <div
                               className={`w-3 h-3 rounded-full ${
-                                correctOption === opt
+                                matchesQuizOption(correctOption, opt)
                                   ? "bg-emerald-500"
                                   : "bg-red-500"
                               }`}

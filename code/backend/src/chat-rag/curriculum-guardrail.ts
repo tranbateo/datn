@@ -114,8 +114,8 @@ export const GDPT_2018_GRADE_TOPIC_RULES: GradeTopicRule[] = [
     ],
     patterns: [
       /\\begin\{cases\}/i,
-      /\d*\s*x\s*[+-]\s*\d*\s*y\s*=/i,
-      /\d*\s*y\s*[+-]\s*\d*\s*x\s*=/i,
+      /\d*\s*x\s*[+-]\s*\d*\s*y\s*=\s*-?\d+[\s\S]{1,40}\d*\s*[xy]\s*[+-]\s*\d*\s*[xy]\s*=/i,
+      /\d*\s*y\s*[+-]\s*\d*\s*x\s*=\s*-?\d+[\s\S]{1,40}\d*\s*[xy]\s*[+-]\s*\d*\s*[xy]\s*=/i,
       /\\(sin|cos|tan|cot)\b/i,
       /\b(sin|cos|tan|cot)\s*\(/i,
       /\by\s*=\s*-?\d*x(?:\^2|²)/i,
@@ -308,7 +308,6 @@ export const GDPT_2018_GRADE_TOPIC_RULES: GradeTopicRule[] = [
       'phản xạ ánh sáng',
       'từ trường',
       'nam châm điện',
-      'quang hợp',
       'hô hấp tế bào',
     ],
   },
@@ -364,10 +363,8 @@ export const GDPT_2018_GRADE_TOPIC_RULES: GradeTopicRule[] = [
   {
     subject: 'Tiếng Anh',
     minGrade: 7,
-    label: 'Thì quá khứ đơn, Used to & Hiện tại hoàn thành (Tiếng Anh 7)',
+    label: 'Used to & Thì Hiện tại hoàn thành (Tiếng Anh 7)',
     keywords: [
-      'past simple',
-      'thì quá khứ đơn',
       'present perfect',
       'thì hiện tại hoàn thành',
       'cấu trúc used to',
@@ -601,6 +598,15 @@ export interface OutOfGradeDetectionResult {
   reason?: string;
 }
 
+function normalizeAsciiVietnamese(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
 /**
  * Kiểm tra câu hỏi có vượt cấp hoặc nhắc đích danh khối lớp khác khối học của học sinh không.
  */
@@ -618,11 +624,32 @@ export function detectOutOfGradeQuery(
   }
 
   const q = query.toLowerCase();
+  const qAscii = normalizeAsciiVietnamese(q);
+
+  // Loại bỏ các cụm khoa học chứa từ "lớp 1/2/3/4" không phải khối học (VD: "electron ở lớp 1 và lớp 2", "vỏ lớp 1", "lớp đất 1")
+  const sanitizedForGradeMatch = q
+    .replace(
+      /(?:electron|vỏ|năng\s*lượng|màng|khí\s*quyển|đất|đá|trầm\s*tích)(?:\s+(?:ở|thuộc|tại))?\s+lớp\s*[1-4](?:\s*(?:và|,|hoặc|đến|-)\s*lớp\s*[1-4])*\b/gi,
+      '',
+    )
+    .replace(
+      /\blớp\s*[1-4](?:\s*(?:và|,)\s*lớp\s*[1-4])*(?=\s*(?:của\s*nguyên\s*tử|electron|có\s*tối\s*đa|chứa))/gi,
+      '',
+    );
+
+  // Cho phép học sinh lớp 9 hỏi "ôn thi vào lớp 10 / tuyển sinh vào lớp 10"
+  const isGrade9HighSchoolExam =
+    studentGrade === 9 &&
+    /(?:ôn\s*thi|luyện\s*thi|thi\s*tuyển\s*sinh|thi\s*vào|tuyển\s*sinh|đề\s*thi|thi\s*chuyên)\s*(?:vào\s*)?(?:lớp\s*)?10\b/i.test(
+      q,
+    );
 
   // 1. Kiểm tra học sinh có nhắc đích danh khối/lớp khác không (VD: HS lớp 6 hỏi "toán lớp 9")
   const gradeMatches = Array.from(
-    q.matchAll(/\b(?:lớp|khối)\s*(1[0-2]|[1-9])\b/gi),
-  ).map((m) => Number(m[1]));
+    sanitizedForGradeMatch.matchAll(/\b(?:lớp|khối)\s*(1[0-2]|[1-9])\b/gi),
+  )
+    .map((m) => Number(m[1]))
+    .filter((g) => !(isGrade9HighSchoolExam && g === 10));
 
   if (gradeMatches.length > 0 && !gradeMatches.includes(studentGrade)) {
     const requestedGrade = gradeMatches[0];
@@ -636,7 +663,9 @@ export function detectOutOfGradeQuery(
   // Ôn thi đại học / thi vào 10 đối với học sinh lớp dưới
   if (
     studentGrade < 9 &&
-    /ôn thi vào 10|thi tuyển sinh lớp 10|thi chuyên 10/i.test(q)
+    /on thi vao 10|on thi vao lop 10|thi tuyen sinh (?:vao )?lop 10|thi chuyen 10/i.test(
+      qAscii,
+    )
   ) {
     return {
       isOutOfGrade: true,
@@ -646,7 +675,7 @@ export function detectOutOfGradeQuery(
   }
   if (
     studentGrade < 10 &&
-    /ôn thi đại học|thi thpt quốc gia|tốt nghiệp thpt/i.test(q)
+    /on thi dai hoc|thi thpt quoc gia|tot nghiep thpt/i.test(qAscii)
   ) {
     return {
       isOutOfGrade: true,
@@ -668,7 +697,12 @@ export function detectOutOfGradeQuery(
       continue;
     }
 
-    const matchedKeyword = rule.keywords?.some((kw) => q.includes(kw));
+    const matchedKeyword = rule.keywords?.some((kw) => {
+      if (q.includes(kw)) return true;
+      const kwAscii = normalizeAsciiVietnamese(kw);
+      // Đối chiếu không dấu cho cụm >= 6 ký tự (tránh trùng ngẫu nhiên từ ngắn 2-4 chữ)
+      return kwAscii.length >= 6 && qAscii.includes(kwAscii);
+    });
     const matchedPattern = rule.patterns?.some((re) => re.test(query));
 
     if (matchedKeyword || matchedPattern) {

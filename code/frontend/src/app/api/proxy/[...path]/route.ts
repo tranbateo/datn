@@ -35,7 +35,8 @@ async function proxyRequest(request: NextRequest, pathArray: string[]) {
   const url = `${BACKEND_URL}/${path}${queryString}`;
 
   const cookieStore = await cookies();
-  const token = cookieStore.get('auth-token')?.value;
+  let token = cookieStore.get('auth-token')?.value;
+  const refreshToken = cookieStore.get('refresh-token')?.value;
 
   const headers = new Headers(request.headers);
   if (token) {
@@ -54,52 +55,132 @@ async function proxyRequest(request: NextRequest, pathArray: string[]) {
     duplex: 'half',
   };
 
+  let bufferedBodyText: string | undefined;
+  let bufferedFormData: FormData | undefined;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     const contentType = request.headers.get('content-type');
     if (contentType?.includes('multipart/form-data')) {
       // Remove browser boundary header so fetch generates matching boundary for new FormData
       headers.delete('content-type');
-      options.body = await request.formData();
+      bufferedFormData = await request.formData();
+      options.body = bufferedFormData;
     } else {
       const bodyText = await request.text();
       if (bodyText) {
+        bufferedBodyText = bodyText;
         options.body = bodyText;
       }
     }
   }
 
   try {
-    const response = await fetch(url, options as RequestInit);
+    let response = await fetch(url, options as RequestInit);
+    let refreshedTokens: { accessToken: string; refreshToken?: string } | null =
+      null;
+
+    // Auto-refresh expired access token once using httpOnly refresh-token cookie (BR-AUTH-001)
+    if (
+      response.status === 401 &&
+      refreshToken &&
+      !path.startsWith('auth/')
+    ) {
+      try {
+        const refreshRes = await fetch(`${BACKEND_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+          cache: 'no-store',
+        });
+        if (refreshRes.ok) {
+          const refreshData = (await refreshRes.json()) as {
+            accessToken?: string;
+            refreshToken?: string;
+          };
+          if (refreshData.accessToken) {
+            token = refreshData.accessToken;
+            refreshedTokens = {
+              accessToken: refreshData.accessToken,
+              refreshToken: refreshData.refreshToken,
+            };
+            const retryHeaders = new Headers(headers);
+            retryHeaders.set('Authorization', `Bearer ${token}`);
+            const retryOpts: RequestInit & { duplex?: 'half' } = {
+              method: request.method,
+              headers: retryHeaders,
+              redirect: 'manual',
+              cache: 'no-store',
+              duplex: 'half',
+              ...(bufferedFormData
+                ? { body: bufferedFormData }
+                : bufferedBodyText !== undefined
+                  ? { body: bufferedBodyText }
+                  : {}),
+            };
+            response = await fetch(url, retryOpts as RequestInit);
+          }
+        }
+      } catch {
+        // Ignore refresh error and return original 401
+      }
+    }
 
     const responseHeaders = new Headers(response.headers);
     responseHeaders.delete('content-encoding');
     responseHeaders.delete('content-length');
 
+    const attachRefreshedCookies = (nextResp: NextResponse) => {
+      if (refreshedTokens) {
+        nextResp.cookies.set('auth-token', refreshedTokens.accessToken, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/',
+          maxAge: 7 * 24 * 60 * 60,
+        });
+        if (refreshedTokens.refreshToken) {
+          nextResp.cookies.set('refresh-token', refreshedTokens.refreshToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            path: '/',
+            maxAge: 7 * 24 * 60 * 60,
+          });
+        }
+      }
+      return nextResp;
+    };
+
     // Preserve real-time SSE streaming without buffering entire body
     const respContentType = response.headers.get('content-type') || '';
     if (respContentType.includes('text/event-stream') && response.body) {
-      return new NextResponse(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: responseHeaders,
-      });
+      return attachRefreshedCookies(
+        new NextResponse(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: responseHeaders,
+        }),
+      );
     }
 
     if (response.status === 204 || response.status === 304) {
-      return new NextResponse(null, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: responseHeaders,
-      });
+      return attachRefreshedCookies(
+        new NextResponse(null, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: responseHeaders,
+        }),
+      );
     }
 
     const responseBody = await response.arrayBuffer();
 
-    return new NextResponse(responseBody, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: responseHeaders,
-    });
+    return attachRefreshedCookies(
+      new NextResponse(responseBody, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: responseHeaders,
+      }),
+    );
   } catch (error: unknown) {
     console.error('Proxy Error:', error);
     return NextResponse.json(

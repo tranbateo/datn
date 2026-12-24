@@ -497,7 +497,7 @@ export default function TeacherQuestionBankPage() {
                               <CheckCircle2 className="w-3.5 h-3.5" /> Duyệt
                             </button>
                           )}
-                          {(status === "PUBLISHED" || status === "DRAFT") && (
+                          {status === "PUBLISHED" && (
                             <button
                               onClick={() => handleStatusChange(q.id, "ASSIGNED")}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors"

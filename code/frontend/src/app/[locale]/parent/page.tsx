@@ -233,11 +233,11 @@ export default function ParentDashboardPage() {
                     <TrendingUp className="w-48 h-48" />
                   </div>
                   <div className="relative z-10 w-20 h-20 bg-white rounded-full flex items-center justify-center text-indigo-600 text-3xl font-bold border-4 border-indigo-400/30 shadow-inner shrink-0">
-                    {student.fullName.charAt(0)}
+                    {(student.fullName || "H").charAt(0)}
                   </div>
                   <div className="relative z-10 text-white space-y-2">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <h2 className="text-2xl font-bold">{student.fullName}</h2>
+                      <h2 className="text-2xl font-bold">{student.fullName || "Học sinh"}</h2>
                       {student.studentCode && (
                         <span className="bg-white/20 px-2.5 py-0.5 rounded-md text-xs font-mono font-bold">
                           Mã HS: {student.studentCode}

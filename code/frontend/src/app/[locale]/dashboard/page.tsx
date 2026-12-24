@@ -128,7 +128,10 @@ export default function StudentDashboard() {
   const activeClass = profile?.classEnrollments?.[0]?.class;
   const currentXp = gamification?.currentXp || 0;
   const nextLevelXp = gamification?.nextLevelXp || 1000;
-  const xpPercent = Math.min(100, Math.round((currentXp / nextLevelXp) * 100));
+  const xpPercent =
+    typeof (gamification as any)?.levelProgressPercent === "number"
+      ? (gamification as any).levelProgressPercent
+      : Math.min(100, Math.round((currentXp / nextLevelXp) * 100));
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 lg:space-y-8 animate-in fade-in duration-500 pb-24 md:pb-10">

@@ -1,8 +1,16 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCalendarEventDto } from './dto/create-calendar-event.dto';
 import { HumanMessage } from '@langchain/core/messages';
-import { createChatModelAdapter } from '../common/ai-provider.adapter';
+import {
+  createChatModelAdapter,
+  extractBalancedJson,
+} from '../common/ai-provider.adapter';
 
 @Injectable()
 export class CalendarService {
@@ -50,46 +58,65 @@ export class CalendarService {
       const base64Image = file.buffer.toString('base64');
       const mimeType = file.mimetype;
 
-      const prompt = `Bạn là một trợ lý AI phân tích thời khoá biểu. 
+      const vnNow = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      const vnWeekday = new Intl.DateTimeFormat('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        weekday: 'long',
+      }).format(new Date());
+
+      const prompt = `Bạn là một trợ lý AI phân tích thời khoá biểu.
+Hôm nay là ${vnWeekday}, ngày ${vnNow} (múi giờ Việt Nam +07:00).
 Hãy đọc hình ảnh thời khoá biểu đính kèm và trích xuất tất cả các buổi học/lớp học.
 Trả về dữ liệu DƯỚI DẠNG MỘT MẢNG JSON hợp lệ. Không trả về Markdown block (\`\`\`json), chỉ trả về nguyên văn text JSON.
 Mỗi object trong mảng có cấu trúc sau:
 {
   "title": "Tên môn học (ví dụ: Toán học)",
   "description": "Ghi chú thêm nếu có (tên giáo viên, phòng học...)",
-  "type": "CLASS", // mặc định là CLASS
-  "startTime": "2024-10-15T08:00:00Z", // Ngày giờ bắt đầu (định dạng ISO 8601). Nếu lịch không có ngày cụ thể mà chỉ có Thứ, hãy tự động gán vào ngày của tuần hiện tại.
-  "endTime": "2024-10-15T10:00:00Z"
-}`;
+  "type": "CLASS",
+  "startTime": "${vnNow}T08:00:00+07:00",
+  "endTime": "${vnNow}T10:00:00+07:00"
+}
+Lưu ý: Nếu thời khóa biểu chỉ ghi Thứ (Thứ 2..Chủ nhật) mà không có ngày cụ thể, hãy gán vào các ngày tương ứng của tuần hiện tại tính từ ngày ${vnNow}.`;
 
       const message = new HumanMessage({
         content: [
           { type: 'text', text: prompt },
           {
             type: 'image_url',
-            image_url: `data:${mimeType};base64,${base64Image}`,
+            image_url: { url: `data:${mimeType};base64,${base64Image}` },
           },
         ],
       });
 
       const response = await model.invoke([message]);
-      let jsonString = response.content as string;
-
-      // Clean up markdown block if model still outputs it
-      if (jsonString.startsWith('```json')) {
-        jsonString = jsonString
-          .replace(/```json/g, '')
-          .replace(/```/g, '')
-          .trim();
-      } else if (jsonString.startsWith('```')) {
-        jsonString = jsonString.replace(/```/g, '').trim();
+      const rawContent =
+        typeof response.content === 'string'
+          ? response.content
+          : JSON.stringify(response.content);
+      const jsonString = extractBalancedJson(rawContent);
+      const parsed: unknown = JSON.parse(jsonString);
+      if (!Array.isArray(parsed)) {
+        throw new BadRequestException(
+          'Không nhận diện được danh sách tiết học hợp lệ từ ảnh thời khóa biểu.',
+        );
       }
-
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-      return JSON.parse(jsonString);
+      return parsed as Record<string, unknown>[];
     } catch (error) {
       this.logger.error('OCR Schedule Error', error);
-      throw new Error('Failed to process schedule image');
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      const message =
+        error instanceof Error &&
+        /chỉ hỗ trợ văn bản|vision/i.test(error.message)
+          ? error.message
+          : 'Không thể phân tích ảnh thời khóa biểu lúc này. Vui lòng chụp rõ nét hơn hoặc thử lại sau.';
+      throw new BadRequestException(message);
     }
   }
 }

@@ -66,6 +66,44 @@ export class CreateQuizInputDto {
   questions?: any;
 }
 
+export class UpdateQuizInputDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsNumber()
+  grade?: number;
+
+  @IsOptional()
+  @IsString()
+  subjectId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  duration?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isGraduation?: boolean;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsOptional()
+  @Allow()
+  subject?: { connect?: { id: string } };
+
+  @IsOptional()
+  @Allow()
+  questions?: any;
+}
+
 @Controller('quiz')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class QuizController {
@@ -119,7 +157,7 @@ export class QuizController {
   update(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() updateQuizDto: Partial<CreateQuizInputDto>,
+    @Body() updateQuizDto: UpdateQuizInputDto,
   ) {
     return this.quizService.update(id, updateQuizDto, req.user);
   }
@@ -144,8 +182,11 @@ export class QuizController {
 
   @Post('generate-ai-quiz')
   @Roles(Role.TEACHER, Role.ADMIN, Role.SCHOOL_ADMIN)
-  async generateAiQuiz(@Body() generateQuizDto: GenerateQuizDto) {
-    return this.quizService.generateAiQuiz(generateQuizDto);
+  async generateAiQuiz(
+    @Request() req: any,
+    @Body() generateQuizDto: GenerateQuizDto,
+  ) {
+    return this.quizService.generateAiQuiz(generateQuizDto, req.user);
   }
 
   @Post(':id/submit')

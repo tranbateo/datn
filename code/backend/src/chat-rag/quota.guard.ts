@@ -6,22 +6,31 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
+export function getVietnamTodayDate(): Date {
+  const vnDateStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  return new Date(`${vnDateStr}T00:00:00.000Z`);
+}
+
 @Injectable()
 export class QuotaGuard implements CanActivate {
   constructor(private prisma: PrismaService) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const request = context.switchToHttp().getRequest<any>();
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    const user = request.user;
-
-    if (!user) return false;
+  async verifyQuotaForUser(user: {
+    id: string;
+    role?: string;
+    schoolId?: string | null;
+  }): Promise<boolean> {
+    if (!user?.id) return false;
 
     // 1. Check School License & AI Quota (BR-AI-QUOTA / FR-RAG-005 Graceful Degradation)
     if (user.schoolId) {
       const school = await this.prisma.school.findUnique({
-        where: { id: user.schoolId as string },
+        where: { id: user.schoolId },
       });
 
       if (school) {
@@ -50,34 +59,26 @@ export class QuotaGuard implements CanActivate {
       }
     }
 
-    // 2. Daily student message limit tracking
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    // 2. Daily student message limit tracking (Vietnam timezone + atomic upsert against P2002 race)
     if (user.role !== 'STUDENT') return true;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = getVietnamTodayDate();
 
-    let usage = await this.prisma.aiTokenUsage.findUnique({
+    const usage = await this.prisma.aiTokenUsage.upsert({
       where: {
         userId_date: {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
           userId: user.id,
           date: today,
         },
       },
+      update: {},
+      create: {
+        userId: user.id,
+        date: today,
+        messageCount: 0,
+        tokensUsed: 0,
+      },
     });
-
-    if (!usage) {
-      usage = await this.prisma.aiTokenUsage.create({
-        data: {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-          userId: user.id,
-          date: today,
-          messageCount: 0,
-          tokensUsed: 0,
-        },
-      });
-    }
 
     if (usage.messageCount >= 50) {
       throw new ForbiddenException(
@@ -86,5 +87,22 @@ export class QuotaGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+    const request = context.switchToHttp().getRequest<any>();
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+    const user = request.user;
+
+    if (!user) return false;
+    return this.verifyQuotaForUser({
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+      id: user.id,
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+      role: user.role,
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+      schoolId: user.schoolId,
+    });
   }
 }

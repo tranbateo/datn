@@ -34,8 +34,23 @@ export class SchedulesService {
     });
   }
 
-  private sanitizeEventPayload(data: any) {
-    const allowed: Record<string, any> = {};
+  private toValidDate(val: unknown): Date | undefined {
+    if (val instanceof Date) return val;
+    if (typeof val === 'string' || typeof val === 'number') {
+      return new Date(val);
+    }
+    return undefined;
+  }
+
+  private sanitizeEventPayload(data: Record<string, unknown>) {
+    const allowed: {
+      title?: string;
+      description?: string | null;
+      type?: string;
+      color?: string;
+      startTime?: Date;
+      endTime?: Date;
+    } = {};
     if (typeof data?.title === 'string' && data.title.trim()) {
       allowed.title = data.title.trim();
     }
@@ -49,11 +64,13 @@ export class SchedulesService {
     if (typeof data?.color === 'string' && data.color.trim()) {
       allowed.color = data.color.trim();
     }
-    if (data?.startTime) {
-      allowed.startTime = new Date(data.startTime);
+    const startDate = this.toValidDate(data?.startTime);
+    if (startDate) {
+      allowed.startTime = startDate;
     }
-    if (data?.endTime) {
-      allowed.endTime = new Date(data.endTime);
+    const endDate = this.toValidDate(data?.endTime);
+    if (endDate) {
+      allowed.endTime = endDate;
     }
     return allowed;
   }
@@ -161,13 +178,42 @@ Chú ý: type có thể là CLASS, EXAM, ASSIGNMENT, MEETING. color hãy random 
     }
   }
 
-  async bulkCreateSchedules(userId: string, events: any[]) {
-    const dataToInsert = events.map((e) => ({
-      ...e,
-      startTime: new Date(e.startTime),
-      endTime: new Date(e.endTime),
-      userId,
-    }));
+  async bulkCreateSchedules(
+    userId: string,
+    events: Array<Record<string, unknown>>,
+  ) {
+    const allowedTypes = new Set(['CLASS', 'EXAM', 'DEADLINE', 'STUDY']);
+    const dataToInsert = (Array.isArray(events) ? events : [])
+      .filter(
+        (e): e is Record<string, unknown> =>
+          Boolean(e) &&
+          typeof e.title === 'string' &&
+          e.title.trim().length > 0,
+      )
+      .map((e) => {
+        const rawType = typeof e.type === 'string' ? e.type.toUpperCase() : '';
+        return {
+          title: String(e.title).trim().slice(0, 200),
+          description:
+            typeof e.description === 'string'
+              ? e.description.trim().slice(0, 1000)
+              : null,
+          type: allowedTypes.has(rawType) ? rawType : 'CLASS',
+          startTime: this.toValidDate(e.startTime) ?? new Date(NaN),
+          endTime: this.toValidDate(e.endTime) ?? new Date(NaN),
+          userId,
+        };
+      })
+      .filter(
+        (item) =>
+          !Number.isNaN(item.startTime.getTime()) &&
+          !Number.isNaN(item.endTime.getTime()) &&
+          item.endTime > item.startTime,
+      );
+
+    if (dataToInsert.length === 0) {
+      return { count: 0 };
+    }
 
     return this.prisma.calendarEvent.createMany({
       data: dataToInsert,

@@ -5,9 +5,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import * as bcrypt from 'bcryptjs';
+
+type ExcelRow = Record<string, string | number | boolean | null | undefined>;
 
 export interface ImportPreviewResult {
   isValid: boolean;
@@ -159,7 +161,7 @@ export class SchoolsImportService {
     const wsStudents = XLSX.utils.aoa_to_sheet(studentsData);
     XLSX.utils.book_append_sheet(wb, wsStudents, 'HocSinh_Va_PhuHuynh');
 
-    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
   }
 
   /**
@@ -213,10 +215,10 @@ export class SchoolsImportService {
       };
     }
 
-    const classesRows: any[] = XLSX.utils.sheet_to_json(
+    const classesRows: ExcelRow[] = XLSX.utils.sheet_to_json<ExcelRow>(
       wb.Sheets[sheetClassesName],
     );
-    const studentsRows: any[] = XLSX.utils.sheet_to_json(
+    const studentsRows: ExcelRow[] = XLSX.utils.sheet_to_json<ExcelRow>(
       wb.Sheets[sheetStudentsName],
     );
 
@@ -226,7 +228,7 @@ export class SchoolsImportService {
     classesRows.forEach((row, idx) => {
       const rowNum = idx + 2;
       const classCode = String(row['Mã Lớp'] || '').trim();
-      const grade = parseInt(row['Khối'], 10);
+      const grade = parseInt(String(row['Khối'] || ''), 10);
       const teacherCode = String(row['Mã GVCN'] || row['Mã GV'] || '').trim();
       const teacherName = String(
         row['Họ Tên GVCN'] || row['Họ Tên GV'] || '',
@@ -272,6 +274,37 @@ export class SchoolsImportService {
     const existingStudentCodes = new Set(
       existingStudents.map((s) => s.studentCode).filter(Boolean),
     );
+    const currentSchoolUserCount = await this.prisma.user.count({
+      where: { schoolId },
+    });
+
+    const emailsInFile = new Set<string>();
+    const candidateEmails: string[] = [];
+    for (const row of classesRows) {
+      const em = String(row['Email Giáo Viên'] || '')
+        .trim()
+        .toLowerCase();
+      if (em) candidateEmails.push(em);
+    }
+    for (const row of studentsRows) {
+      const em = String(row['Email (Tuỳ chọn)'] || row['Email'] || '')
+        .trim()
+        .toLowerCase();
+      if (em) candidateEmails.push(em);
+    }
+    const existingEmailUsers =
+      candidateEmails.length > 0
+        ? await this.prisma.user.findMany({
+            where: { email: { in: Array.from(new Set(candidateEmails)) } },
+            select: { email: true, schoolId: true, studentCode: true },
+          })
+        : [];
+    const conflictingEmails = new Set(
+      existingEmailUsers
+        .filter((u) => u.schoolId !== schoolId)
+        .map((u) => (u.email || '').toLowerCase())
+        .filter(Boolean),
+    );
 
     studentsRows.forEach((row, idx) => {
       const rowNum = idx + 2;
@@ -279,6 +312,23 @@ export class SchoolsImportService {
       const studentName = String(row['Họ Tên Học Sinh'] || '').trim();
       const classCode = String(row['Mã Lớp'] || '').trim();
       const parentPhone1 = String(row['SĐT Phụ Huynh 1'] || '').trim();
+      const studentEmail = String(row['Email (Tuỳ chọn)'] || row['Email'] || '')
+        .trim()
+        .toLowerCase();
+
+      if (studentEmail) {
+        if (emailsInFile.has(studentEmail)) {
+          errors.push(
+            `Sheet [${sheetStudentsName}], Dòng ${rowNum}: Trùng Email [${studentEmail}] trong file Excel.`,
+          );
+        } else if (conflictingEmails.has(studentEmail)) {
+          errors.push(
+            `Sheet [${sheetStudentsName}], Dòng ${rowNum}: Email [${studentEmail}] đã tồn tại ở tài khoản thuộc trường khác.`,
+          );
+        } else {
+          emailsInFile.add(studentEmail);
+        }
+      }
 
       if (!studentCode) {
         errors.push(
@@ -333,6 +383,15 @@ export class SchoolsImportService {
       }
     });
 
+    if (
+      school.maxUsers &&
+      currentSchoolUserCount + newStudentsCount > school.maxUsers
+    ) {
+      errors.push(
+        `Vượt quá giới hạn tài khoản của trường (${currentSchoolUserCount} hiện có + ${newStudentsCount} học sinh mới > giới hạn ${school.maxUsers} người dùng).`,
+      );
+    }
+
     return {
       isValid: errors.length === 0,
       summary: {
@@ -360,6 +419,11 @@ export class SchoolsImportService {
       });
     }
 
+    const school = await this.prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { id: true, code: true },
+    });
+
     const wb = XLSX.read(fileBuffer, { type: 'buffer' });
     const sheetClassesName =
       wb.SheetNames.find(
@@ -375,10 +439,10 @@ export class SchoolsImportService {
           name.toLowerCase().includes('student'),
       ) || wb.SheetNames[1];
 
-    const classesRows: any[] = XLSX.utils.sheet_to_json(
+    const classesRows: ExcelRow[] = XLSX.utils.sheet_to_json<ExcelRow>(
       wb.Sheets[sheetClassesName],
     );
-    const studentsRows: any[] = XLSX.utils.sheet_to_json(
+    const studentsRows: ExcelRow[] = XLSX.utils.sheet_to_json<ExcelRow>(
       wb.Sheets[sheetStudentsName],
     );
 
@@ -424,7 +488,7 @@ export class SchoolsImportService {
         for (const row of classesRows) {
           const classCode = String(row['Mã Lớp'] || '').trim();
           const className = String(row['Tên Lớp'] || classCode).trim();
-          const grade = parseInt(row['Khối'], 10);
+          const grade = parseInt(String(row['Khối'] || ''), 10);
           const roleType = String(row['Vai Trò'] || 'GVCN')
             .trim()
             .toUpperCase();
@@ -514,7 +578,7 @@ export class SchoolsImportService {
                 name: className,
                 grade,
                 homeroomTeacherId: isHomeroom ? teacherId : null,
-                inviteCode: `${classCode}-${academicYear.name}`,
+                inviteCode: `${school?.code ? `${school.code.replace(/\s+/g, '')}-` : ''}${classCode}-${academicYear.name}`,
                 status: 'ACTIVE',
               },
             });
@@ -828,7 +892,7 @@ export class SchoolsImportService {
   ): Promise<Buffer> {
     const wb = XLSX.utils.book_new();
 
-    const whereEnrollment: any = {
+    const whereEnrollment: Prisma.ClassEnrollmentWhereInput = {
       status: 'ACTIVE',
       class: { schoolId },
     };
@@ -961,6 +1025,6 @@ export class SchoolsImportService {
       XLSX.utils.book_append_sheet(wb, wsTeachers, 'Giao_Vien');
     }
 
-    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
   }
 }

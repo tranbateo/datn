@@ -36,6 +36,8 @@ interface StudentData {
   latestAttemptId?: string | null;
   latestQuizTitle?: string | null;
   latestScore?: number | null;
+  canEditLatestScore?: boolean;
+  avgScore?: number;
   progress: number;
   status: string;
   enrolledAt?: string;
@@ -470,15 +472,25 @@ export default function TeacherStudentsPage() {
                       )}
                     </td>
                     <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <div className="w-full h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden min-w-[80px]">
-                          <div 
-                            className={`h-full rounded-full ${student.progress > 80 ? 'bg-emerald-500' : student.progress > 40 ? 'bg-amber-500' : 'bg-gray-400'}`} 
-                            style={{ width: `${student.progress}%` }}
-                          ></div>
-                        </div>
-                        <span className="text-xs font-medium text-gray-600 dark:text-gray-400 w-8">{student.progress}%</span>
-                      </div>
+                      {(() => {
+                        const scoreVal =
+                          typeof student.avgScore === "number"
+                            ? student.avgScore
+                            : student.progress;
+                        return (
+                          <div className="flex items-center gap-2">
+                            <div className="w-full h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden min-w-[80px]">
+                              <div
+                                className={`h-full rounded-full ${scoreVal >= 80 ? "bg-emerald-500" : scoreVal >= 50 ? "bg-amber-500" : "bg-red-400"}`}
+                                style={{ width: `${Math.min(100, Math.max(0, scoreVal))}%` }}
+                              ></div>
+                            </div>
+                            <span className="text-xs font-bold text-gray-700 dark:text-gray-300 w-10 text-right">
+                              {scoreVal > 0 ? `${scoreVal}%` : "—"}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-6 py-4">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
@@ -522,7 +534,8 @@ export default function TeacherStudentsPage() {
                             {resettingStudentId === student.id ? "Đang cấp..." : "Cấp MK"}
                           </button>
                         )}
-                        {student.latestAttemptId && (
+                        {student.latestAttemptId &&
+                          (student.canEditLatestScore ?? !student.isHomeroomTeacher) && (
                           <button
                             onClick={() => handleOpenScoreModal(student)}
                             className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-300 transition-colors"

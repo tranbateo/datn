@@ -67,6 +67,11 @@ export class UpdateUserDto {
   @ApiProperty({ required: false })
   @IsString()
   @IsOptional()
+  currentPassword?: string;
+
+  @ApiProperty({ required: false })
+  @IsString()
+  @IsOptional()
   @MinLength(6)
   password?: string;
 

@@ -3,7 +3,7 @@ import { notify } from "@/lib/toast";
 
 import { APP_ROUTES } from '@/constants/routes';
 import { usePathname } from "next/navigation";
-import { Link } from "@/i18n/routing";
+import { Link, useRouter } from "@/i18n/routing";
 import { Home, Bot, Calendar, BookOpen, BarChart2, Bell, LogOut, Edit3, MessageSquareWarning, X, CheckCircle2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { ThemeToggle } from "../ThemeToggle";
@@ -23,6 +23,7 @@ const PROFILE_TTL_MS = 120_000;
 
 export function StudentNavigation() {
   const pathname = usePathname();
+  const router = useRouter();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
@@ -87,10 +88,33 @@ export function StudentNavigation() {
       }
     };
     fetchUserData();
+    const handleProfileUpdated = (evt: Event) => {
+      const updated = (evt as CustomEvent).detail;
+      if (updated && typeof updated === "object") {
+        setUserProfile((prev: any) => {
+          const merged = prev ? { ...prev, ...updated } : updated;
+          try {
+            sessionStorage.setItem(
+              PROFILE_CACHE_KEY,
+              JSON.stringify({ profile: merged, ts: Date.now() }),
+            );
+          } catch {
+            // ignore
+          }
+          return merged;
+        });
+      } else {
+        void usersService.getProfile().then((fresh) => setUserProfile(fresh)).catch(() => {});
+      }
+    };
+    window.addEventListener("eduai:profile-updated", handleProfileUpdated);
     const timer = setInterval(() => {
       void refreshNotifications();
     }, 30_000);
-    return () => clearInterval(timer);
+    return () => {
+      window.removeEventListener("eduai:profile-updated", handleProfileUpdated);
+      clearInterval(timer);
+    };
   }, []);
 
   const handleMarkAllRead = async () => {
@@ -250,7 +274,18 @@ export function StudentNavigation() {
                   notifications.slice(0, 6).map((n: any) => (
                     <div
                       key={n.id}
-                      onClick={() => { if (!n.isRead) void handleMarkSingleRead(n.id); }}
+                      onClick={() => {
+                        if (!n.isRead) void handleMarkSingleRead(n.id);
+                        setShowNotifications(false);
+                        const text = `${n.title || ""} ${n.body || n.message || ""}`.toLowerCase();
+                        if (/bài tập|kiểm tra|luyện tập|quiz|điểm/.test(text)) {
+                          router.push(APP_ROUTES.PRACTICE);
+                        } else if (/lịch|sự kiện|nhắc nhở: sắp đến giờ/.test(text)) {
+                          router.push(APP_ROUTES.SCHEDULE);
+                        } else if (/thăng cấp|xp|chuỗi|huy hiệu/.test(text)) {
+                          router.push(APP_ROUTES.PROGRESS);
+                        }
+                      }}
                       className={`px-4 py-3 border-b border-gray-100 dark:border-gray-700 cursor-pointer transition-colors ${
                         n.isRead
                           ? "hover:bg-gray-50 dark:hover:bg-gray-700/50"
@@ -402,7 +437,18 @@ export function StudentNavigation() {
                   notifications.slice(0, 8).map((n: any) => (
                     <div
                       key={n.id}
-                      onClick={() => { if (!n.isRead) void handleMarkSingleRead(n.id); }}
+                      onClick={() => {
+                        if (!n.isRead) void handleMarkSingleRead(n.id);
+                        setShowNotifications(false);
+                        const text = `${n.title || ""} ${n.body || n.message || ""}`.toLowerCase();
+                        if (/bài tập|kiểm tra|luyện tập|quiz|điểm/.test(text)) {
+                          router.push(APP_ROUTES.PRACTICE);
+                        } else if (/lịch|sự kiện|nhắc nhở: sắp đến giờ/.test(text)) {
+                          router.push(APP_ROUTES.SCHEDULE);
+                        } else if (/thăng cấp|xp|chuỗi|huy hiệu/.test(text)) {
+                          router.push(APP_ROUTES.PROGRESS);
+                        }
+                      }}
                       className={`px-4 py-3 border-b border-gray-100 dark:border-gray-700 cursor-pointer transition-colors ${
                         n.isRead
                           ? "hover:bg-gray-50 dark:hover:bg-gray-700/50"

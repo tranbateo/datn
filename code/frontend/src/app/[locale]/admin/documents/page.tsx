@@ -411,6 +411,15 @@ export default function ResourceLibrary() {
                               <AlertCircle className="w-3.5 h-3.5" /> Lỗi xử lý
                             </div>
                           )}
+                          {(doc.status === "UNPUBLISHED" ||
+                            doc.status === "ARCHIVED") && (
+                            <div className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300 text-xs font-semibold bg-gray-100 dark:bg-gray-800 px-2.5 py-1 rounded-full w-fit">
+                              <Clock className="w-3.5 h-3.5" />{" "}
+                              {doc.status === "ARCHIVED"
+                                ? "Đã lưu trữ"
+                                : "Đã gỡ xuất bản"}
+                            </div>
+                          )}
                         </td>
                         <td className="px-5 py-4 text-gray-500 dark:text-gray-400 text-xs">
                           {doc.uploadedAt

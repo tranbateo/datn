@@ -437,6 +437,7 @@ export class CoursesService {
       where: { courseId: id },
       select: { id: true },
     });
+    const uploadsRoot = path.resolve(process.cwd(), 'uploads', 'documents');
     for (const d of docs) {
       await this.prisma
         .$executeRawUnsafe(
@@ -444,6 +445,16 @@ export class CoursesService {
           d.id,
         )
         .catch(() => undefined);
+      if (/^[0-9a-f-]{36}$/i.test(d.id)) {
+        const pdfAbsPath = path.resolve(uploadsRoot, `${d.id}.pdf`);
+        if (pdfAbsPath.startsWith(uploadsRoot) && fs.existsSync(pdfAbsPath)) {
+          try {
+            fs.unlinkSync(pdfAbsPath);
+          } catch {
+            // Ignore unlink error
+          }
+        }
+      }
     }
     await this.prisma
       .$executeRawUnsafe(
