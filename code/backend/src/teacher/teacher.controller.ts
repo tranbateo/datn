@@ -12,8 +12,11 @@ import {
   UseInterceptors,
   UploadedFile,
   BadRequestException,
+  NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import * as crypto from 'crypto';
 import { TeacherService } from './teacher.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -26,14 +29,36 @@ import {
 } from './dto/teacher.dto';
 import { QuizService } from '../quiz/quiz.service';
 
+interface PdfQuizImportJob {
+  id: string;
+  teacherId: string;
+  status: 'PROCESSING' | 'COMPLETED' | 'FAILED';
+  stage: string;
+  progress: number;
+  createdAt: number;
+  result?: Awaited<ReturnType<QuizService['parseQuizFromPdf']>>;
+  error?: string;
+}
+
 @Controller('teacher')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.TEACHER)
 export class TeacherController {
+  private readonly pdfImportJobs = new Map<string, PdfQuizImportJob>();
+
   constructor(
     private readonly teacherService: TeacherService,
     private readonly quizService: QuizService,
   ) {}
+
+  private pruneExpiredPdfJobs() {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    for (const [jobId, job] of this.pdfImportJobs.entries()) {
+      if (job.createdAt < cutoff) {
+        this.pdfImportJobs.delete(jobId);
+      }
+    }
+  }
 
   @Get('dashboard/stats')
   async getDashboardStats(@Req() req: any) {
@@ -250,13 +275,85 @@ export class TeacherController {
         ? true
         : autoSolveMissingRaw !== 'false' && autoSolveMissingRaw !== '0';
 
-    return this.quizService.parseQuizFromPdf({
-      fileBuffer: file.buffer,
-      fileName: normalizedFileName,
-      subjectName,
-      grade,
-      autoSolveMissing,
-    });
+    // Chạy nền (Async Job + Polling) để mỗi request qua Netlify proxy kết thúc < 300ms, chống timeout 100% trên cả Groq lẫn Qwen3-8B Colab!
+    this.pruneExpiredPdfJobs();
+    const jobId = crypto.randomUUID();
+    const job: PdfQuizImportJob = {
+      id: jobId,
+      teacherId: req.user.id,
+      status: 'PROCESSING',
+      stage: 'Đã nhận tệp PDF, đang khởi tạo phân tích & OCR...',
+      progress: 12,
+      createdAt: Date.now(),
+    };
+    this.pdfImportJobs.set(jobId, job);
+
+    const fileBufferCopy = Buffer.from(file.buffer);
+    void this.quizService
+      .parseQuizFromPdf({
+        fileBuffer: fileBufferCopy,
+        fileName: normalizedFileName,
+        subjectName,
+        grade,
+        autoSolveMissing,
+        onProgress: (stage, progress) => {
+          const current = this.pdfImportJobs.get(jobId);
+          if (current && current.status === 'PROCESSING') {
+            current.stage = stage;
+            current.progress = progress;
+          }
+        },
+      })
+      .then((result) => {
+        const current = this.pdfImportJobs.get(jobId);
+        if (current) {
+          current.status = 'COMPLETED';
+          current.progress = 100;
+          current.stage = 'Hoàn tất phân tích đề kiểm tra!';
+          current.result = result;
+        }
+      })
+      .catch((err: unknown) => {
+        const current = this.pdfImportJobs.get(jobId);
+        if (current) {
+          current.status = 'FAILED';
+          current.error =
+            err instanceof Error
+              ? err.message
+              : 'Không thể phân tích file PDF đề thi. Vui lòng thử lại.';
+        }
+      });
+
+    return {
+      jobId,
+      status: job.status,
+      stage: job.stage,
+      progress: job.progress,
+    };
+  }
+
+  @Get('quizzes/import-pdf/:jobId')
+  getImportPdfJobStatus(@Req() req: any, @Param('jobId') jobId: string) {
+    this.pruneExpiredPdfJobs();
+    const job = this.pdfImportJobs.get(jobId);
+    if (!job) {
+      throw new NotFoundException(
+        'Không tìm thấy tiến trình phân tích đề PDF hoặc tiến trình đã hết hạn.',
+      );
+    }
+    if (job.teacherId !== req.user.id) {
+      throw new ForbiddenException(
+        'Không có quyền xem tiến trình nhập đề của giáo viên khác.',
+      );
+    }
+    return {
+      jobId: job.id,
+      status: job.status,
+      stage: job.stage,
+      progress: job.progress,
+      result: job.result,
+      error: job.error,
+    };
   }
 
   @Post('quizzes/ai-build')

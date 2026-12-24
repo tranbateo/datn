@@ -13,6 +13,11 @@ import {
   OllamaEmbeddingsAdapter,
 } from './ai-provider.adapter';
 import { detectOutOfGradeQuery } from '../chat-rag/curriculum-guardrail';
+import {
+  areStoredChunksGarbagePageMarkers,
+  cleanPdfExtractedText,
+  hasMeaningfulPdfText,
+} from './pdf-ocr.util';
 
 describe('AiProviderAdapter (Qwen3-8B / Ollama & Gemini)', () => {
   const originalEnv = process.env;
@@ -450,6 +455,26 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
         detectOutOfGradeQuery(7, 'Toán', 'Tinh dao ham cua ham so y = x^3')
           .isOutOfGrade,
       ).toBe(true);
+    });
+
+    it('detects pdf-parse v2 synthetic "-- X of Y --" scanned PDF markers as empty so OCR triggers cleanly', () => {
+      const scannedMarkerOnly =
+        '\n\n-- 1 of 6 --\n\n\n-- 2 of 6 --\n\n-- 3 of 6 --\n';
+      expect(cleanPdfExtractedText(scannedMarkerOnly)).toBe('');
+      expect(hasMeaningfulPdfText(scannedMarkerOnly)).toBe(false);
+      expect(
+        areStoredChunksGarbagePageMarkers([
+          { content: '-- 1 of 6 --' },
+          { content: '-- 2 of 6 --' },
+        ]),
+      ).toBe(true);
+
+      const realExamText =
+        '-- 1 of 6 --\nCâu 1. Trên tập hợp số nguyên Z, kết quả đúng của 18 + (-25) là:\nA. 43  B. -43  C. 7  D. -7';
+      expect(hasMeaningfulPdfText(realExamText)).toBe(true);
+      expect(
+        areStoredChunksGarbagePageMarkers([{ content: realExamText }]),
+      ).toBe(false);
     });
   });
 });

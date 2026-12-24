@@ -54,6 +54,8 @@ export default function PdfQuizImportModal({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [autoSolveMissing, setAutoSolveMissing] = useState(true);
   const [parsing, setParsing] = useState(false);
+  const [parseStage, setParseStage] = useState("");
+  const [parseProgress, setParseProgress] = useState(0);
 
   // Step 2: Preview & Edit state
   const [quizTitle, setQuizTitle] = useState("");
@@ -116,23 +118,75 @@ export default function PdfQuizImportModal({
     }
 
     setParsing(true);
+    setParseStage("Đang tải file đề PDF lên máy chủ...");
+    setParseProgress(10);
     try {
-      const res = await teacherService.importQuizFromPdf(
+      const startRes = await teacherService.importQuizFromPdf(
         selectedFile,
         effectiveCourseId,
         autoSolveMissing,
       );
-      setQuizTitle(res.suggestedTitle || selectedFile.name.replace(/\.pdf$/i, ""));
-      setDuration(Math.min(60, Math.max(15, Math.ceil(res.extractedCount * 1.5))));
+
+      let finalResult =
+        startRes.questions && startRes.fileName
+          ? {
+              fileName: startRes.fileName,
+              suggestedTitle: startRes.suggestedTitle || "",
+              totalPages: startRes.totalPages || 1,
+              usedOcr: Boolean(startRes.usedOcr),
+              extractedCount: startRes.extractedCount || startRes.questions.length,
+              answeredFromPdfCount: startRes.answeredFromPdfCount || 0,
+              solvedByAiCount: startRes.solvedByAiCount || 0,
+              questions: startRes.questions,
+            }
+          : null;
+
+      // Async Job + Polling chống timeout Netlify (hỗ trợ đề scan OCR & Qwen3-8B Colab)
+      if (!finalResult && startRes.jobId) {
+        setParseStage(startRes.stage || "Đang phân tích & OCR đề PDF...");
+        setParseProgress(startRes.progress || 15);
+        const deadline = Date.now() + 180_000;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 1800));
+          const poll = await teacherService.getImportPdfJobStatus(startRes.jobId);
+          setParseStage(poll.stage || "Đang xử lý đề PDF...");
+          setParseProgress(poll.progress || 20);
+          if (poll.status === "COMPLETED" && poll.result) {
+            finalResult = poll.result;
+            break;
+          }
+          if (poll.status === "FAILED") {
+            throw new Error(
+              poll.error || "Không thể phân tích file PDF đề thi.",
+            );
+          }
+        }
+        if (!finalResult) {
+          throw new Error(
+            "Quá thời gian chờ phân tích đề PDF. Vui lòng thử lại hoặc tách đề ngắn hơn.",
+          );
+        }
+      }
+
+      if (!finalResult) {
+        throw new Error("Không nhận được kết quả trích xuất từ máy chủ.");
+      }
+
+      setQuizTitle(
+        finalResult.suggestedTitle || selectedFile.name.replace(/\.pdf$/i, ""),
+      );
+      setDuration(
+        Math.min(60, Math.max(15, Math.ceil(finalResult.extractedCount * 1.5))),
+      );
       setMetaInfo({
-        fileName: res.fileName,
-        totalPages: res.totalPages,
-        usedOcr: res.usedOcr,
-        answeredFromPdfCount: res.answeredFromPdfCount,
-        solvedByAiCount: res.solvedByAiCount,
+        fileName: finalResult.fileName,
+        totalPages: finalResult.totalPages,
+        usedOcr: finalResult.usedOcr,
+        answeredFromPdfCount: finalResult.answeredFromPdfCount,
+        solvedByAiCount: finalResult.solvedByAiCount,
       });
       setQuestions(
-        (res.questions || []).map((q) => ({
+        (finalResult.questions || []).map((q) => ({
           ...q,
           options:
             q.questionType === "MULTIPLE_CHOICE"
@@ -142,9 +196,11 @@ export default function PdfQuizImportModal({
       );
       setStep(2);
       notify(
-        `Đã đọc thành công ${res.extractedCount} câu hỏi từ PDF${
-          res.solvedByAiCount > 0
-            ? ` (AI đã tự giải ${res.solvedByAiCount} câu chưa có đáp án)`
+        `Đã đọc thành công ${finalResult.extractedCount} câu hỏi từ PDF${
+          finalResult.usedOcr ? " (đã tự động OCR bản scan)" : ""
+        }${
+          finalResult.solvedByAiCount > 0
+            ? ` — AI tự giải ${finalResult.solvedByAiCount} câu`
             : ""
         }!`,
       );
@@ -156,6 +212,8 @@ export default function PdfQuizImportModal({
       );
     } finally {
       setParsing(false);
+      setParseStage("");
+      setParseProgress(0);
     }
   };
 
@@ -365,6 +423,24 @@ export default function PdfQuizImportModal({
                 </p>
               </div>
             </label>
+
+            {parsing && (
+              <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                    {parseStage || "Đang phân tích file PDF..."}
+                  </span>
+                  <span>{parseProgress}%</span>
+                </div>
+                <div className="w-full h-2 bg-emerald-100 dark:bg-emerald-900/60 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.max(8, parseProgress)}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="flex justify-end gap-3 pt-2 border-t border-gray-100 dark:border-gray-800">
               <button

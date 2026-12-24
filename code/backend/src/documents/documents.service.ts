@@ -14,8 +14,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   createEmbeddingsAdapter,
   isSelfHostedAiEnabled,
-  ocrPdfBufferWithGemini,
 } from '../common/ai-provider.adapter';
+import {
+  extractPdfPagesWithOcrFallback,
+  extractSelectablePdfPages,
+} from '../common/pdf-ocr.util';
 
 const PUBLISHED_DOC_EXCLUDED_STATUSES = [
   'Failed',
@@ -142,79 +145,48 @@ export class DocumentsService {
     return course;
   }
 
-  private async extractPdfPages(
-    buffer: Buffer,
-    fileName?: string,
-  ): Promise<{
+  async hasFastSelectableText(buffer: Buffer): Promise<{
     pages: Array<{ pageNumber: number; text: string }>;
     totalPages: number;
-    usedOcr: boolean;
   }> {
-    // pdf-parse v2 exports { PDFParse } class with page-level text extraction
-    const pdfParseMod = (await import('pdf-parse')) as unknown as {
-      PDFParse: new (opts: { data: Uint8Array }) => {
-        getText: () => Promise<{
-          pages?: Array<{ num?: number; text?: string }>;
-          text?: string;
-          total?: number;
-        }>;
-        destroy: () => Promise<void>;
-      };
-    };
+    return extractSelectablePdfPages(buffer, MAX_PDF_PAGES);
+  }
 
-    const parser = new pdfParseMod.PDFParse({ data: new Uint8Array(buffer) });
-    let pages: Array<{ pageNumber: number; text: string }> = [];
-    let totalPages = 1;
+  async processScannedDocumentInBackground(
+    file: Express.Multer.File,
+    courseId: string,
+    documentId: string,
+  ): Promise<void> {
     try {
-      const result = await parser.getText();
-      totalPages = Number(result.total || result.pages?.length || 1);
-
-      if (totalPages > MAX_PDF_PAGES) {
-        throw new BadRequestException(
-          `Tài liệu vượt quá giới hạn ${MAX_PDF_PAGES} trang (hiện có ${totalPages} trang).`,
-        );
-      }
-
-      const rawPages =
-        Array.isArray(result.pages) && result.pages.length > 0
-          ? result.pages
-          : result.text
-            ? [{ num: 1, text: result.text }]
-            : [];
-
-      pages = rawPages
-        .map((p, idx) => ({
-          pageNumber: Number(p.num || idx + 1),
-          text: String(p.text || '')
-            .replace(/\0/g, '')
-            .replace(/\r\n/g, '\n')
-            .replace(/\n{3,}/g, '\n\n')
-            .trim(),
-        }))
-        .filter((p) => p.text.length > 0);
-    } finally {
-      await parser.destroy().catch(() => undefined);
+      const result = await this.processAndIngestDocument(
+        file,
+        courseId,
+        documentId,
+      );
+      await this.updateDocumentStatus(documentId, 'Embedded');
+      this.logger.log(
+        `Background OCR completed for "${file.originalname}" (${result.pages} pages, ${result.chunks} chunks).`,
+      );
+    } catch (err) {
+      this.logger.error(
+        `Background OCR failed for document ${documentId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      await this.updateDocumentStatus(documentId, 'Embedded').catch(
+        () => undefined,
+      );
     }
-
-    // Nếu PDF là bản scan ảnh (không có lớp văn bản) -> tự động OCR bằng Gemini Document Vision
-    if (pages.length === 0) {
-      const ocrPages = await ocrPdfBufferWithGemini(buffer, fileName);
-      if (ocrPages.length > 0) {
-        return {
-          pages: ocrPages,
-          totalPages: Math.max(totalPages, ocrPages.length),
-          usedOcr: true,
-        };
-      }
-    }
-
-    return { pages, totalPages, usedOcr: false };
   }
 
   async processAndIngestDocument(
     file: Express.Multer.File,
     courseId: string,
     documentId?: string,
+    preExtracted?: {
+      pages: Array<{ pageNumber: number; text: string }>;
+      totalPages: number;
+    },
   ): Promise<{
     message: string;
     chunks: number;
@@ -227,10 +199,13 @@ export class DocumentsService {
         include: { subject: { select: { id: true, name: true } } },
       });
 
-      const { pages, totalPages } = await this.extractPdfPages(
-        file.buffer,
-        file.originalname,
-      );
+      const { pages, totalPages } = preExtracted
+        ? preExtracted
+        : await extractPdfPagesWithOcrFallback(
+            file.buffer,
+            file.originalname,
+            MAX_PDF_PAGES,
+          );
 
       const splitter = new RecursiveCharacterTextSplitter({
         chunkSize: 1000,

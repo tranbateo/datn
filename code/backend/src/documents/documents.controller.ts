@@ -185,10 +185,32 @@ export class DocumentsController {
     }
 
     try {
+      // Kiểm tra nhanh lớp chữ có sẵn (< 300ms). Nếu là PDF scan ảnh, chạy AI OCR ở nền để không bao giờ timeout Netlify proxy!
+      const fastCheck = await this.documentsService.hasFastSelectableText(
+        file.buffer,
+      );
+
+      if (fastCheck.pages.length === 0) {
+        void this.documentsService.processScannedDocumentInBackground(
+          file,
+          courseId,
+          doc.id,
+        );
+        return {
+          message: `Đã lưu tệp PDF gốc (${fastCheck.totalPages} trang). Hệ thống phát hiện đây là bản PDF scan ảnh và đang tự động chạy AI OCR đọc chữ ở nền (khoảng 10–15 giây) để Gia sư AI trả lời chính xác!`,
+          document: { ...doc, hasFile: true },
+          pages: fastCheck.totalPages,
+          chunks: 0,
+          hasSelectableText: false,
+          ocrProcessing: true,
+        };
+      }
+
       const ingestResult = await this.documentsService.processAndIngestDocument(
         file,
         courseId,
         doc.id,
+        fastCheck,
       );
       const readyDoc = await this.documentsService.updateDocumentStatus(
         doc.id,
@@ -196,9 +218,7 @@ export class DocumentsController {
       );
 
       return {
-        message: ingestResult.hasSelectableText
-          ? `Tải lên thành công! Đã đọc ${ingestResult.pages} trang (${ingestResult.chunks} đoạn kiến thức) cho Học sinh và Gia sư AI.`
-          : `Đã lưu bản PDF gốc (${ingestResult.pages} trang) cho Học sinh xem. Lưu ý: file PDF này là dạng ảnh scan nên AI chưa đọc được chữ bên trong.`,
+        message: `Tải lên thành công! Đã đọc ${ingestResult.pages} trang (${ingestResult.chunks} đoạn kiến thức) cho Học sinh và Gia sư AI.`,
         document: { ...readyDoc, hasFile: true },
         pages: ingestResult.pages,
         chunks: ingestResult.chunks,

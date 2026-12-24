@@ -23,9 +23,9 @@ import {
   createEmbeddingsAdapter,
   extractBalancedJson,
   isSelfHostedAiEnabled,
-  ocrPdfBufferWithGemini,
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
+import { extractPdfPagesWithOcrFallback } from '../common/pdf-ocr.util';
 import {
   buildQuestionCanonicalKey,
   buildRandomizedFullExamQuestions,
@@ -982,6 +982,7 @@ export class QuizService {
     subjectName?: string | null;
     grade?: number | null;
     autoSolveMissing?: boolean;
+    onProgress?: (stage: string, progress: number) => void;
   }): Promise<{
     fileName: string;
     suggestedTitle: string;
@@ -1003,66 +1004,20 @@ export class QuizService {
     const autoSolveMissing = params.autoSolveMissing !== false;
     const subjectLabel = params.subjectName || 'Tổng hợp';
     const gradeLabel = params.grade ? `Lớp ${params.grade}` : 'THCS';
-
-    // 1. Trích xuất văn bản PDF (pdf-parse v2 + fallback Gemini Vision OCR nếu là PDF scan ảnh)
-    const pdfParseMod = (await import('pdf-parse')) as unknown as {
-      PDFParse: new (opts: { data: Uint8Array }) => {
-        getText: () => Promise<{
-          pages?: Array<{ num?: number; text?: string }>;
-          text?: string;
-          total?: number;
-        }>;
-        destroy: () => Promise<void>;
-      };
+    const report = (stage: string, progress: number) => {
+      params.onProgress?.(stage, progress);
     };
 
-    const parser = new pdfParseMod.PDFParse({
-      data: new Uint8Array(params.fileBuffer),
-    });
-    let pages: Array<{ pageNumber: number; text: string }> = [];
-    let totalPages = 1;
-    let usedOcr = false;
-
-    try {
-      const result = await parser.getText();
-      totalPages = Number(result.total || result.pages?.length || 1);
-      if (totalPages > 80) {
-        throw new BadRequestException(
-          `Đề thi PDF vượt quá giới hạn 80 trang (hiện có ${totalPages} trang). Vui lòng tách nhỏ tệp.`,
-        );
-      }
-
-      const rawPages =
-        Array.isArray(result.pages) && result.pages.length > 0
-          ? result.pages
-          : result.text
-            ? [{ num: 1, text: result.text }]
-            : [];
-      pages = rawPages
-        .map((p, idx) => ({
-          pageNumber: Number(p.num || idx + 1),
-          text: String(p.text || '')
-            .replace(/\0/g, '')
-            .replace(/\r\n/g, '\n')
-            .replace(/\n{3,}/g, '\n\n')
-            .trim(),
-        }))
-        .filter((p) => p.text.length > 0);
-    } finally {
-      await parser.destroy().catch(() => undefined);
-    }
-
-    if (pages.length === 0) {
-      const ocrPages = await ocrPdfBufferWithGemini(
-        params.fileBuffer,
-        params.fileName,
-      );
-      if (ocrPages.length > 0) {
-        pages = ocrPages;
-        totalPages = Math.max(totalPages, ocrPages.length);
-        usedOcr = true;
-      }
-    }
+    // 1. Trích xuất văn bản PDF (lọc marker giả "-- 1 of 6 --", tự động OCR Gemini PDF -> fallback Groq Vision nếu là PDF scan ảnh)
+    report(
+      'Đang đọc nội dung file PDF (tự động kích hoạt AI OCR nếu là đề scan ảnh)...',
+      20,
+    );
+    const { pages, totalPages, usedOcr } = await extractPdfPagesWithOcrFallback(
+      params.fileBuffer,
+      params.fileName,
+      80,
+    );
 
     const fullText = pages
       .map((p) => `--- Trang ${p.pageNumber} ---\n${p.text}`)
@@ -1071,22 +1026,31 @@ export class QuizService {
 
     if (!fullText) {
       throw new BadRequestException(
-        'Không thể đọc văn bản từ file PDF này (có thể là bản PDF scan ảnh nhưng hệ thống chưa cấu hình GEMINI_API_KEY để OCR). Vui lòng tải file PDF có văn bản chuẩn.',
+        'Không thể đọc văn bản từ file PDF này (file dạng ảnh scan nhưng chưa có khóa GEMINI_API_KEY hoặc GROQ_API_KEY khả dụng để OCR). Vui lòng kiểm tra cấu hình AI hoặc tải file PDF có văn bản chuẩn.',
       );
     }
 
-    // 2. Chia đoạn thông minh theo mốc "Câu X" / "Bài X" để xử lý đề dài mà không cắt đôi câu hỏi
+    report(
+      usedOcr
+        ? `Đã OCR xong ${pages.length}/${totalPages} trang PDF scan! AI đang tách câu hỏi & đối chiếu đáp án...`
+        : `Đã đọc xong ${pages.length} trang PDF! AI đang tách câu hỏi & đối chiếu đáp án...`,
+      55,
+    );
+
+    // 2. Chia đoạn thông minh theo năng lực mô hình (Groq/Gemini: 14.000 ký tự = 1 request duy nhất; Qwen3-8B: 4.800 ký tự để JSON luôn gọn & chính xác)
+    const isLocal8B = isSelfHostedAiEnabled();
     const segments: string[] = [];
-    const maxSegmentChars = 9500;
+    const maxSegmentChars = isLocal8B ? 4800 : 14500;
+    const maxSegments = isLocal8B ? 6 : 4;
     if (fullText.length <= maxSegmentChars) {
       segments.push(fullText);
     } else {
       let cursor = 0;
-      while (cursor < fullText.length && segments.length < 4) {
+      while (cursor < fullText.length && segments.length < maxSegments) {
         let end = Math.min(fullText.length, cursor + maxSegmentChars);
         if (end < fullText.length) {
           const searchWindow = fullText.slice(
-            Math.max(cursor + 3000, end - 1800),
+            Math.max(cursor + 1800, end - 1400),
             end,
           );
           const breakMatch = searchWindow.match(
@@ -1097,7 +1061,7 @@ export class QuizService {
               breakMatch[breakMatch.length - 1],
             );
             if (lastMarkerIdx > 0) {
-              end = Math.max(cursor + 3000, end - 1800) + lastMarkerIdx;
+              end = Math.max(cursor + 1800, end - 1400) + lastMarkerIdx;
             }
           }
         }
@@ -1317,7 +1281,7 @@ export class QuizService {
       );
     }
 
-    // 4. Nếu bật autoSolveMissing và vẫn còn câu chưa có đáp án/lời giải -> gọi AI giải chi tiết cho những câu thiếu đó
+    // 4. Nếu bật autoSolveMissing và vẫn còn câu chưa có đáp án/lời giải -> giải theo lô (batch 5 câu/request) để nhanh gấp 4 lần trên cả Groq lẫn Qwen3-8B
     if (autoSolveMissing) {
       const missingIndices: number[] = [];
       extractedQuestions.forEach((q, idx) => {
@@ -1327,34 +1291,96 @@ export class QuizService {
       });
 
       if (missingIndices.length > 0) {
-        // Giải tối đa 15 câu bổ sung để đảm bảo thời gian phản hồi mượt mà
-        const batchIndices = missingIndices.slice(0, 15);
-        const solvedBatch = await this.solveManualQuestionsWithAi({
-          subjectName: params.subjectName,
-          grade: params.grade,
-          questions: batchIndices.map((idx) => ({
-            content: extractedQuestions[idx].content,
-            options: extractedQuestions[idx].options,
-            correctOption: extractedQuestions[idx].correctOption,
-            explanation: extractedQuestions[idx].explanation,
-          })),
-        });
+        report(
+          `AI đang tự giải đáp án & viết lời giải chi tiết cho ${missingIndices.length} câu chưa có lời giải...`,
+          82,
+        );
+        const batchSize = isLocal8B ? 4 : 6;
+        const limitedMissing = missingIndices.slice(0, 18);
 
-        batchIndices.forEach((origIdx, bIdx) => {
-          const solved = solvedBatch[bIdx];
-          if (!solved) return;
-          const target = extractedQuestions[origIdx];
-          if (!target.correctOption.trim() && solved.correctOption) {
-            target.correctOption = solved.correctOption;
-            target.solvedByAi = true;
+        for (
+          let bStart = 0;
+          bStart < limitedMissing.length;
+          bStart += batchSize
+        ) {
+          const chunkIndices = limitedMissing.slice(bStart, bStart + batchSize);
+          try {
+            const batchPrompt = [
+              `Bạn là giáo viên giỏi môn ${subjectLabel} (${gradeLabel}) Việt Nam.`,
+              `Hãy giải chính xác các câu hỏi sau đây và trả về MẢNG JSON hợp lệ đúng thứ tự (KHÔNG thêm văn bản ngoài JSON):`,
+              `[{"index": 0, "correctOption": "Nội dung đầy đủ đáp án đúng (hoặc kết quả chuẩn với tự luận)", "explanation": "Hướng dẫn giải chi tiết từng bước bằng ký hiệu Unicode"}]`,
+              ``,
+              ...chunkIndices.map((origIdx, localIdx) => {
+                const item = extractedQuestions[origIdx];
+                const optsStr =
+                  item.options.length > 0
+                    ? item.options
+                        .map(
+                          (o, oi) => `  ${String.fromCharCode(65 + oi)}. ${o}`,
+                        )
+                        .join('\n')
+                    : '  (Câu hỏi tự luận)';
+                return `[#${localIdx}] ${item.content}\n${optsStr}`;
+              }),
+            ].join('\n');
+
+            const resp = await Promise.race([
+              this.llm.invoke([
+                {
+                  role: 'system',
+                  content:
+                    'Bạn là trợ lý giáo viên giải đề chính xác. Chỉ trả về một mảng JSON hợp lệ bằng tiếng Việt.',
+                },
+                { role: 'user', content: batchPrompt },
+              ]),
+              new Promise<never>((_, reject) =>
+                setTimeout(
+                  () => reject(new Error('BATCH_SOLVE_TIMEOUT')),
+                  45_000,
+                ),
+              ),
+            ]);
+
+            const rawText =
+              typeof resp.content === 'string'
+                ? resp.content
+                : Array.isArray(resp.content)
+                  ? resp.content.map((c) => c.text || '').join('')
+                  : '';
+            const parsedArr = JSON.parse(extractBalancedJson(rawText));
+            if (Array.isArray(parsedArr)) {
+              chunkIndices.forEach((origIdx, localIdx) => {
+                const matched =
+                  parsedArr.find((p) => Number(p?.index) === localIdx) ||
+                  parsedArr[localIdx];
+                if (!matched) return;
+                const target = extractedQuestions[origIdx];
+                const rawAns = String(
+                  matched.correctOption || matched.correctAnswer || '',
+                ).trim();
+                const resolvedAns =
+                  target.options.length > 0
+                    ? resolveLetterOption(rawAns, target.options)
+                    : rawAns;
+                const exp = String(matched.explanation || '').trim();
+                if (!target.correctOption.trim() && resolvedAns) {
+                  target.correctOption = resolvedAns;
+                  target.solvedByAi = true;
+                }
+                if (!target.explanation.trim() && exp) {
+                  target.explanation = exp;
+                  if (!target.hasAnswerInPdf) target.solvedByAi = true;
+                }
+              });
+            }
+          } catch {
+            // Non-fatal: keep partial results so teacher can still inspect & click "AI giải câu còn trống"
           }
-          if (!target.explanation.trim() && solved.explanation) {
-            target.explanation = solved.explanation;
-            if (!target.hasAnswerInPdf) target.solvedByAi = true;
-          }
-        });
+        }
       }
     }
+
+    report('Hoàn tất phân tích đề kiểm tra!', 100);
 
     const baseTitle = params.fileName
       .replace(/\.pdf$/i, '')

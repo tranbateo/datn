@@ -155,14 +155,18 @@ export const teacherService = {
     courseId?: string,
     autoSolveMissing = true,
   ): Promise<{
-    fileName: string;
-    suggestedTitle: string;
-    totalPages: number;
-    usedOcr: boolean;
-    extractedCount: number;
-    answeredFromPdfCount: number;
-    solvedByAiCount: number;
-    questions: Array<{
+    jobId?: string;
+    status?: 'PROCESSING' | 'COMPLETED' | 'FAILED';
+    stage?: string;
+    progress?: number;
+    fileName?: string;
+    suggestedTitle?: string;
+    totalPages?: number;
+    usedOcr?: boolean;
+    extractedCount?: number;
+    answeredFromPdfCount?: number;
+    solvedByAiCount?: number;
+    questions?: Array<{
       content: string;
       questionType: 'MULTIPLE_CHOICE' | 'ESSAY';
       options: string[];
@@ -180,5 +184,34 @@ export const teacherService = {
       method: 'POST',
       body: formData,
     });
+  },
+  getImportPdfJobStatus: (
+    jobId: string,
+  ): Promise<{
+    jobId: string;
+    status: 'PROCESSING' | 'COMPLETED' | 'FAILED';
+    stage: string;
+    progress: number;
+    error?: string;
+    result?: {
+      fileName: string;
+      suggestedTitle: string;
+      totalPages: number;
+      usedOcr: boolean;
+      extractedCount: number;
+      answeredFromPdfCount: number;
+      solvedByAiCount: number;
+      questions: Array<{
+        content: string;
+        questionType: 'MULTIPLE_CHOICE' | 'ESSAY';
+        options: string[];
+        correctOption: string;
+        explanation: string;
+        hasAnswerInPdf: boolean;
+        solvedByAi: boolean;
+      }>;
+    };
+  }> => {
+    return fetchApi(`/teacher/quizzes/import-pdf/${jobId}`);
   },
 };

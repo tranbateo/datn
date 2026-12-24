@@ -18,9 +18,12 @@ import {
   createChatModelAdapter,
   createEmbeddingsAdapter,
   isSelfHostedAiEnabled,
-  ocrPdfBufferWithGemini,
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
+import {
+  areStoredChunksGarbagePageMarkers,
+  extractPdfPagesWithOcrFallback,
+} from '../common/pdf-ocr.util';
 import { detectOutOfGradeQuery } from './curriculum-guardrail';
 import { getVietnamTodayDate } from './quota.guard';
 
@@ -816,44 +819,19 @@ export class ChatRagService {
 
     try {
       const buffer = await fs.promises.readFile(absPath);
-      const pdfParseMod = (await import('pdf-parse')) as unknown as {
-        PDFParse: new (opts: { data: Uint8Array }) => {
-          getText: () => Promise<{
-            pages?: Array<{ num?: number; text?: string }>;
-            text?: string;
-          }>;
-          destroy: () => Promise<void>;
-        };
-      };
-
-      const parser = new pdfParseMod.PDFParse({ data: new Uint8Array(buffer) });
-      let pages: Array<{ pageNumber: number; text: string }> = [];
-      try {
-        const result = await parser.getText();
-        const rawPages =
-          Array.isArray(result.pages) && result.pages.length > 0
-            ? result.pages
-            : result.text
-              ? [{ num: 1, text: result.text }]
-              : [];
-        pages = rawPages
-          .map((p, idx) => ({
-            pageNumber: Number(p.num || idx + 1),
-            text: String(p.text || '')
-              .replace(/\0/g, '')
-              .replace(/\r\n/g, '\n')
-              .replace(/\n{3,}/g, '\n\n')
-              .trim(),
-          }))
-          .filter((p) => p.text.length > 0);
-      } finally {
-        await parser.destroy().catch(() => undefined);
-      }
-
-      if (pages.length === 0) {
-        pages = await ocrPdfBufferWithGemini(buffer, doc.fileName);
-      }
+      const { pages } = await extractPdfPagesWithOcrFallback(
+        buffer,
+        doc.fileName,
+      );
       if (pages.length === 0) return [];
+
+      // Xóa sạch các đoạn rác "-- 1 of 6 --" cũ nếu có trước khi ghi nội dung OCR chuẩn
+      await this.prisma
+        .$executeRawUnsafe(
+          `DELETE FROM public.documents WHERE metadata->>'documentId' = $1`,
+          doc.id,
+        )
+        .catch(() => undefined);
 
       const splitter = new RecursiveCharacterTextSplitter({
         chunkSize: 1000,
@@ -1052,9 +1030,13 @@ export class ChatRagService {
           targetedDoc.fileName,
         );
 
-        // Lazy-extract nếu PDF gốc có trên đĩa nhưng chưa có chunk (vd: PDF scan hoặc tải lên trước khi nâng cấp)
-        if (docChunks.length === 0) {
-          docChunks = await this.lazyExtractAndPersistPdfChunks(targetedDoc);
+        // Lazy-extract nếu PDF gốc có trên đĩa nhưng chưa có chunk HOẶC chỉ chứa marker giả "-- 1 of 6 --" của pdf-parse v2
+        if (areStoredChunksGarbagePageMarkers(docChunks)) {
+          const freshChunks =
+            await this.lazyExtractAndPersistPdfChunks(targetedDoc);
+          if (freshChunks.length > 0) {
+            docChunks = freshChunks;
+          }
         }
 
         if (docChunks.length > 0) {

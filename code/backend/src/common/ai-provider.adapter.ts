@@ -1680,7 +1680,12 @@ export class GroqChatModel implements AiChatModelAdapter {
 
   private getCandidateModels(useVision: boolean): string[] {
     const list = useVision
-      ? [this.visionModel, this.model]
+      ? [
+          this.visionModel,
+          'meta-llama/llama-4-scout-17b-16e-instruct',
+          'meta-llama/llama-4-maverick-17b-128e-instruct',
+          this.model,
+        ]
       : [
           this.model,
           'openai/gpt-oss-120b',
