@@ -121,6 +121,10 @@ export default function TeacherQuestionBankPage() {
   const [overrideReason, setOverrideReason] = useState("");
   const [savingOverride, setSavingOverride] = useState(false);
 
+  // Delete Quiz confirmation modal state
+  const [quizToDelete, setQuizToDelete] = useState<QuizData | null>(null);
+  const [deletingQuiz, setDeletingQuiz] = useState(false);
+
   const loadQuizzesAndCourses = async () => {
     setLoading(true);
     try {
@@ -164,6 +168,30 @@ export default function TeacherQuestionBankPage() {
     } catch (err: any) {
       console.error(err);
       notify(err?.message || "Cập nhật trạng thái đề thi thất bại.");
+    }
+  };
+
+  const handleConfirmDeleteQuiz = async () => {
+    if (!quizToDelete) return;
+    setDeletingQuiz(true);
+    try {
+      const res = await teacherService.deleteQuiz(quizToDelete.id);
+      setQuizzes((prev) => prev.filter((item) => item.id !== quizToDelete.id));
+      if (detailModal && detailModal.id === String(quizToDelete.id)) {
+        setDetailModal(null);
+      }
+      notify(
+        `Đã xóa đề "${res.title || quizToDelete.title}" (${res.deletedQuestionsCount} câu hỏi${
+          res.deletedAttemptsCount > 0
+            ? `, ${res.deletedAttemptsCount} lượt nộp bài`
+            : ""
+        }) khỏi cơ sở dữ liệu.`,
+      );
+      setQuizToDelete(null);
+    } catch (err: any) {
+      notify(err?.message || "Không thể xóa đề kiểm tra lúc này.");
+    } finally {
+      setDeletingQuiz(false);
     }
   };
 
@@ -524,6 +552,14 @@ export default function TeacherQuestionBankPage() {
                               <Lock className="w-3.5 h-3.5" /> Đóng
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setQuizToDelete(q)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 border border-rose-200/70 dark:border-rose-800/50 transition-colors"
+                            title="Xóa vĩnh viễn đề thi này khỏi Ngân hàng đề"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Xóa
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -1060,6 +1096,91 @@ export default function TeacherQuestionBankPage() {
                 )}
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Delete Quiz Confirmation Modal */}
+      {quizToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-md shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden">
+            <div className="p-5 border-b border-gray-100 dark:border-gray-800 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                    Xác nhận xóa đề kiểm tra
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    Thao tác này sẽ xóa vĩnh viễn dữ liệu khỏi hệ thống
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deletingQuiz}
+                onClick={() => setQuizToDelete(null)}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-sm">
+              <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-800/70 border border-gray-200/80 dark:border-gray-700 space-y-1">
+                <div className="font-bold text-gray-900 dark:text-white">
+                  {quizToDelete.title}
+                </div>
+                <div className="text-xs text-gray-500 dark:text-gray-400">
+                  {quizToDelete.subject}
+                  {quizToDelete.grade ? ` • Khối ${quizToDelete.grade}` : ""} •{" "}
+                  {quizToDelete.questionsCount} câu hỏi •{" "}
+                  {quizToDelete.attemptsCount} lượt nộp bài
+                </div>
+              </div>
+
+              {quizToDelete.attemptsCount > 0 ? (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                  <strong>Cảnh báo dữ liệu:</strong> Đề thi này đã có{" "}
+                  <strong>{quizToDelete.attemptsCount} lượt học sinh nộp bài</strong>. Khi xóa đề, toàn bộ câu hỏi và lịch sử bài làm gắn với đề này cũng sẽ bị xóa đồng bộ trong cơ sở dữ liệu (không thể khôi phục).
+                </div>
+              ) : (
+                <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+                  Toàn bộ <strong>{quizToDelete.questionsCount} câu hỏi</strong> trong đề này sẽ bị xóa khỏi Ngân hàng đề và được ghi nhận vào Audit Log. Bạn có chắc chắn muốn tiếp tục?
+                </p>
+              )}
+            </div>
+
+            <div className="px-5 py-4 bg-gray-50/70 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={deletingQuiz}
+                onClick={() => setQuizToDelete(null)}
+                className="px-4 py-2 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deletingQuiz}
+                onClick={handleConfirmDeleteQuiz}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deletingQuiz ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Đang xóa...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-4 h-4" />
+                    Xóa vĩnh viễn
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

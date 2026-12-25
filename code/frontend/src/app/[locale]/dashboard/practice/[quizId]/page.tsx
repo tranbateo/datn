@@ -362,11 +362,10 @@ export default function TakeQuizPage() {
   const totalQuestionCount = quiz.questions?.length || 0;
   const wrongCount = result ? Math.max(0, result.total - result.score) : 0;
 
-  const getDifficultyBadge = (content: string, difficulty?: string) => {
+  const getDifficultyBadge = (content: string, difficulty?: string | null) => {
     if (
       difficulty === "ADVANCED" ||
-      content.includes("Mức 4") ||
-      content.includes("Vận dụng cao")
+      /\[[^\]]*(?:Mức\s*4|Vận dụng cao)[^\]]*\]/i.test(content)
     ) {
       return {
         label: "Mức 4: Vận dụng cao (Khó)",
@@ -375,8 +374,7 @@ export default function TakeQuizPage() {
     }
     if (
       difficulty === "HARD" ||
-      content.includes("Mức 3") ||
-      content.includes("Vận dụng")
+      /\[[^\]]*(?:Mức\s*3|Vận dụng|Nâng cao)[^\]]*\]/i.test(content)
     ) {
       return {
         label: "Mức 3: Vận dụng (Khá)",
@@ -385,18 +383,23 @@ export default function TakeQuizPage() {
     }
     if (
       difficulty === "MEDIUM" ||
-      content.includes("Mức 2") ||
-      content.includes("Thông hiểu")
+      /\[[^\]]*(?:Mức\s*2|Thông hiểu)[^\]]*\]/i.test(content)
     ) {
       return {
         label: "Mức 2: Thông hiểu (Trung bình)",
         cls: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
       };
     }
-    return {
-      label: "Mức 1: Nhận biết (Dễ)",
-      cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
-    };
+    if (
+      difficulty === "EASY" ||
+      /\[[^\]]*(?:Mức\s*1|Nhận biết)[^\]]*\]/i.test(content)
+    ) {
+      return {
+        label: "Mức 1: Nhận biết (Dễ)",
+        cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+      };
+    }
+    return null;
   };
 
   const stripBracketTags = (text: string) => {
@@ -639,11 +642,13 @@ export default function TakeQuizPage() {
                   >
                     {isEssay ? "✍️ Tự luận" : "☑️ Trắc nghiệm"}
                   </span>
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs font-bold ${badge.cls}`}
-                  >
-                    {badge.label}
-                  </span>
+                  {badge && (
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-bold ${badge.cls}`}
+                    >
+                      {badge.label}
+                    </span>
+                  )}
                 </div>
 
                 {result && (

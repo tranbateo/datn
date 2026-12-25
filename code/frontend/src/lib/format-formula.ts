@@ -371,12 +371,32 @@ export function formatReadableFormula(raw?: string | null): string {
   text = convertLatexToUnicode(text, false);
   text = cleanInlineMarkdownTables(text);
 
-  return text
+  const pageMarkerRegex = /^\s*(?:---+|===+)\s*Trang\s+\d+\s*(?:---+|===+)\s*$/i;
+  const trailingExamNoiseRegex =
+    /^(?:(?:#{1,4}\s*)?(?:\*{1,2})?)(?:(?:(?:I|II|III|IV|A|B|C)\.\s*(?:PHẦN\s+)?(?:TRẮC\s+NGHIỆM|TỰ\s+LUẬN)|PHẦN\s+(?:I|II|III|IV|\d+)\b)|(?:Hãy\s+viết\s+câu\s+trả\s+lời|Mỗi\s+ý\s+đúng\s+được|Thí\s+sinh\s+không\s+được|Giám\s+thị\s+không\s+giải\s+thích)|[-_=*—–]{2,}\s*HẾT\s*[-_=*—–]{2,})/i;
+
+  const lines = text
     .split("\n")
     .map((line) => line.replace(/[ \t]{2,}/g, " ").trimEnd())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .filter((line) => !pageMarkerRegex.test(line.trim()));
+
+  while (lines.length > 1) {
+    const lastTrimmed = lines[lines.length - 1]
+      .replace(/\*\*/g, "")
+      .replace(/^#+\s*/, "")
+      .trim();
+    if (!lastTrimmed) {
+      lines.pop();
+      continue;
+    }
+    if (lastTrimmed.length <= 160 && trailingExamNoiseRegex.test(lastTrimmed)) {
+      lines.pop();
+      continue;
+    }
+    break;
+  }
+
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /**

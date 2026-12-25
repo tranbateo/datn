@@ -21,7 +21,10 @@ import {
   cleanStackedQuestionTags,
   normalizeAndValidateLlmQuestion,
 } from '../quiz/quiz-random-generator.helper';
-import { sanitizeMathAndMarkdownText } from '../common/pdf-ocr.util';
+import {
+  cleanExtractedQuestionContent,
+  sanitizeMathAndMarkdownText,
+} from '../common/pdf-ocr.util';
 
 @Injectable()
 export class TeacherService {
@@ -762,6 +765,89 @@ export class TeacherService {
     return updated;
   }
 
+  /**
+   * Xóa bài kiểm tra khỏi Ngân hàng trắc nghiệm của giáo viên.
+   * - Kiểm tra chặt chẽ quyền sở hữu trường học, môn học phụ trách & chống xóa đề chuẩn toàn hệ thống (BR-USER-001).
+   * - Xóa nguyên tử trong 1 transaction (QuizAttempt -> QuizQuestion -> Quiz) để đảm bảo toàn vẹn khóa ngoại DB.
+   * - Ghi nhận AuditLog đầy đủ cho thao tác xóa đề.
+   */
+  async deleteQuiz(teacherId: string, quizId: string) {
+    const scope = await this.getTeacherScope(teacherId);
+    const quiz = await this.prisma.quiz.findUnique({
+      where: { id: quizId },
+      include: {
+        _count: {
+          select: { questions: true, attempts: true },
+        },
+      },
+    });
+
+    if (!quiz) {
+      throw new NotFoundException('Không tìm thấy đề kiểm tra.');
+    }
+
+    if (!quiz.schoolId) {
+      throw new ForbiddenException(
+        'Giáo viên không có quyền xóa đề chuẩn dùng chung của hệ thống.',
+      );
+    }
+
+    if (scope.schoolId && quiz.schoolId !== scope.schoolId) {
+      throw new ForbiddenException(
+        'Không có quyền xóa đề kiểm tra của trường khác.',
+      );
+    }
+
+    const canManageBySubject = Boolean(
+      quiz.subjectId && scope.subjectIds.includes(quiz.subjectId),
+    );
+    const canManageByHomeroomGrade = Boolean(
+      !quiz.subjectId &&
+      quiz.grade &&
+      scope.homeroomClasses.some((c) => c.grade === quiz.grade),
+    );
+
+    if (!canManageBySubject && !canManageByHomeroomGrade) {
+      throw new ForbiddenException(
+        'Bạn chỉ được xóa đề kiểm tra thuộc môn học mình phụ trách giảng dạy.',
+      );
+    }
+
+    const deletedSummary = await this.prisma.$transaction(async (tx) => {
+      const deletedAttempts = await tx.quizAttempt.deleteMany({
+        where: { quizId },
+      });
+      const deletedQuestions = await tx.quizQuestion.deleteMany({
+        where: { quizId },
+      });
+      await tx.quiz.delete({
+        where: { id: quizId },
+      });
+      return {
+        deletedAttemptsCount: deletedAttempts.count,
+        deletedQuestionsCount: deletedQuestions.count,
+      };
+    });
+
+    await this.auditLogService.logAction(teacherId, 'DELETE_QUIZ', 'Quiz', {
+      quizId,
+      title: quiz.title,
+      status: quiz.status,
+      subjectId: quiz.subjectId,
+      grade: quiz.grade,
+      deletedQuestionsCount: deletedSummary.deletedQuestionsCount,
+      deletedAttemptsCount: deletedSummary.deletedAttemptsCount,
+    });
+
+    return {
+      success: true,
+      id: quizId,
+      title: quiz.title,
+      deletedQuestionsCount: deletedSummary.deletedQuestionsCount,
+      deletedAttemptsCount: deletedSummary.deletedAttemptsCount,
+    };
+  }
+
   async updateAttemptScore(
     teacherId: string,
     attemptId: string,
@@ -907,7 +993,7 @@ export class TeacherService {
         }
       }
 
-      const cleanedContent = sanitizeMathAndMarkdownText(
+      const cleanedContent = cleanExtractedQuestionContent(
         cleanStackedQuestionTags(dto.content),
       );
       const sanitizedOpts = parsedOpts.map((o) =>
@@ -1030,7 +1116,7 @@ export class TeacherService {
               : [];
         return {
           id: q.id,
-          content: sanitizeMathAndMarkdownText(
+          content: cleanExtractedQuestionContent(
             cleanStackedQuestionTags(q.content),
           ),
           options: rawOpts.map((o) =>
@@ -1222,7 +1308,7 @@ export class TeacherService {
             }
           }
 
-          const cleanedContent = sanitizeMathAndMarkdownText(
+          const cleanedContent = cleanExtractedQuestionContent(
             cleanStackedQuestionTags(q.content),
           );
           const sanitizedOpts = parsedOpts.map((o) =>

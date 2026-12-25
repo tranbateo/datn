@@ -449,6 +449,300 @@ const ANSWER_SECTION_HEADING_REGEX =
 
 const EXAM_END_MARKER_REGEX = /^\s*[-_=*—–]{2,}\s*HẾT\s*[-_=*—–]{2,}\s*$/i;
 
+export function stripExamEndMarkers(text: string): string {
+  return String(text || '')
+    .split('\n')
+    .filter((line) => !EXAM_END_MARKER_REGEX.test(line.trim()))
+    .join('\n')
+    .replace(/\s*[-_=*—–]{2,}\s*HẾT\s*[-_=*—–]{2,}\s*$/gim, '')
+    .trim();
+}
+
+const PAGE_MARKER_LINE_REGEX =
+  /^\s*(?:---+|===+)\s*Trang\s+\d+\s*(?:---+|===+)\s*$/i;
+
+const TRAILING_EXAM_NOISE_LINE_REGEX =
+  /^(?:(?:#{1,4}\s*)?(?:\*{1,2})?)(?:(?:(?:I|II|III|IV|A|B|C)\.\s*(?:PHẦN\s+)?(?:TRẮC\s+NGHIỆM|TỰ\s+LUẬN)|PHẦN\s+(?:I|II|III|IV|\d+)\b)|(?:Hãy\s+viết\s+câu\s+trả\s+lời|Mỗi\s+ý\s+đúng\s+được|Thí\s+sinh\s+không\s+được|Giám\s+thị\s+không\s+giải\s+thích|Lưu\s+ý\s*:\s*Học\s+sinh)|[-_=*—–]{2,}\s*HẾT\s*[-_=*—–]{2,})/i;
+
+/**
+ * Làm sạch triệt để nội dung 1 câu hỏi đơn lẻ (cả câu mới đọc từ PDF lẫn câu đã lưu trong DB):
+ * - Chuẩn hóa ký hiệu toán học Unicode, bảng biểu, thẻ ảnh OCR.
+ * - Loại bỏ marker trang ("--- Trang 3 ---") và tiêu đề/hướng dẫn của phần tiếp theo bị dính ở cuối câu
+ *   (VD: "Phần III: Trả lời ngắn (1 điểm)", "Hãy viết câu trả lời/", "----HẾT----").
+ */
+export function cleanExtractedQuestionContent(raw: string): string {
+  const normalized = sanitizeMathAndMarkdownText(stripExamEndMarkers(raw));
+  if (!normalized) return '';
+
+  const lines = normalized
+    .split('\n')
+    .filter((line) => !PAGE_MARKER_LINE_REGEX.test(line.trim()));
+
+  while (lines.length > 1) {
+    const lastTrimmed = lines[lines.length - 1]
+      .replace(/\*\*/g, '')
+      .replace(/^#+\s*/, '')
+      .trim();
+    if (!lastTrimmed) {
+      lines.pop();
+      continue;
+    }
+    if (
+      lastTrimmed.length <= 160 &&
+      TRAILING_EXAM_NOISE_LINE_REGEX.test(lastTrimmed)
+    ) {
+      lines.pop();
+      continue;
+    }
+    break;
+  }
+
+  return lines.join('\n').trim();
+}
+
+export interface ExamQuestionBlock {
+  label: string;
+  number: number;
+  sectionHeader: string;
+  rawText: string;
+}
+
+export interface ExamQuestionChunk {
+  text: string;
+  blocks: ExamQuestionBlock[];
+}
+
+const QUESTION_HEADING_LINE_REGEX =
+  /^(?:(?:#{1,4}\s*)?(?:\*{1,2})?)(Câu|Bài|Question)\s+(\d{1,2})\b(?:\s*\([^)]{1,35}\))?(?:\s*[.:)-]|(?=\s*\([^)]{1,35}\)))/i;
+
+const EXAM_SECTION_HEADING_REGEX =
+  /^(?:(?:#{1,4}\s*)?(?:\*{1,2})?)(?:(?:I|II|III|IV|A|B|C)\.\s*(?:PHẦN\s+)?(?:TRẮC\s+NGHIỆM|TỰ\s+LUẬN)|PHẦN\s+(?:I|II|III|IV|\d+)\b)/i;
+
+/**
+ * Tách phần đề bài thành từng khối câu hỏi nguyên tử (Câu 1..15, Bài 1..3, Câu 6...)
+ * kèm tiêu đề phần (Phần I Trắc nghiệm / Phần II Đúng-Sai / Phần III Trả lời ngắn / B. Tự luận)
+ * để đảm bảo chia lô nhỏ cho LLM không bị cắt JSON và có thể kiểm tra/khôi phục câu bị sót.
+ */
+export function extractExamQuestionBlocks(
+  examText: string,
+): ExamQuestionBlock[] {
+  const cleaned = stripExamEndMarkers(examText).replace(
+    /^\s*---\s*Trang\s+\d+\s*---\s*$/gim,
+    '',
+  );
+  const lines = cleaned.split('\n');
+  const blocks: ExamQuestionBlock[] = [];
+  let currentSection = '';
+  let currentBlock: {
+    label: string;
+    number: number;
+    sectionHeader: string;
+    lines: string[];
+  } | null = null;
+
+  const flushCurrent = () => {
+    if (!currentBlock) return;
+    const rawText = stripExamEndMarkers(currentBlock.lines.join('\n')).trim();
+    if (rawText.length >= 6) {
+      blocks.push({
+        label: currentBlock.label,
+        number: currentBlock.number,
+        sectionHeader: currentBlock.sectionHeader,
+        rawText,
+      });
+    }
+    currentBlock = null;
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (currentBlock) currentBlock.lines.push('');
+      continue;
+    }
+
+    const plainLine = trimmed
+      .replace(/\*\*/g, '')
+      .replace(/^#+\s*/, '')
+      .trim();
+
+    if (EXAM_SECTION_HEADING_REGEX.test(plainLine) && plainLine.length <= 140) {
+      flushCurrent();
+      currentSection = plainLine;
+      continue;
+    }
+
+    const qMatch = plainLine.match(QUESTION_HEADING_LINE_REGEX);
+    if (qMatch) {
+      flushCurrent();
+      const prefixWord = qMatch[1];
+      const qNum = Number(qMatch[2]);
+      currentBlock = {
+        label: `${prefixWord} ${qNum}`,
+        number: qNum,
+        sectionHeader: currentSection,
+        lines: [rawLine],
+      };
+      continue;
+    }
+
+    // Dòng hướng dẫn phụ nằm ngay dưới tiêu đề phần (VD: "Hãy viết câu trả lời/ đáp án vào bài làm...")
+    if (!currentBlock) {
+      if (
+        currentSection &&
+        plainLine.length <= 160 &&
+        /^(?:hãy|mỗi\s+ý|thí\s+sinh|chọn|trả\s+lời)/i.test(plainLine)
+      ) {
+        currentSection = `${currentSection} (${plainLine})`;
+      }
+      continue;
+    }
+
+    currentBlock.lines.push(rawLine);
+  }
+
+  flushCurrent();
+  return blocks;
+}
+
+/**
+ * Chia phần đề bài thành các lô nhỏ cân đối (mặc định 5-6 câu/lô) theo đúng ranh giới câu hỏi
+ * để đầu ra JSON của LLM không bao giờ chạm trần token và không bao giờ bỏ sót câu.
+ */
+export function chunkExamQuestionBlocks(
+  examText: string,
+  maxQuestionsPerChunk = 6,
+  maxCharsPerChunk = 3400,
+): ExamQuestionChunk[] {
+  const blocks = extractExamQuestionBlocks(examText);
+  if (blocks.length === 0) {
+    const cleanExam = stripExamEndMarkers(examText);
+    return cleanExam ? [{ text: cleanExam, blocks: [] }] : [];
+  }
+
+  const chunks: ExamQuestionChunk[] = [];
+  let bucket: ExamQuestionBlock[] = [];
+  let bucketChars = 0;
+
+  const buildChunkText = (items: ExamQuestionBlock[]): string => {
+    const parts: string[] = [];
+    let lastSection = '';
+    for (const item of items) {
+      if (item.sectionHeader && item.sectionHeader !== lastSection) {
+        parts.push(`[${item.sectionHeader}]`);
+        lastSection = item.sectionHeader;
+      }
+      parts.push(item.rawText);
+    }
+    return parts.join('\n\n').trim();
+  };
+
+  for (const blk of blocks) {
+    const blkLen = blk.rawText.length + blk.sectionHeader.length + 10;
+    if (
+      bucket.length > 0 &&
+      (bucket.length >= maxQuestionsPerChunk ||
+        bucketChars + blkLen > maxCharsPerChunk)
+    ) {
+      chunks.push({ text: buildChunkText(bucket), blocks: bucket });
+      bucket = [];
+      bucketChars = 0;
+    }
+    bucket.push(blk);
+    bucketChars += blkLen;
+  }
+
+  if (bucket.length > 0) {
+    chunks.push({ text: buildChunkText(bucket), blocks: bucket });
+  }
+
+  return chunks;
+}
+
+/**
+ * Parse mảng JSON an toàn trước tình huống LLM bị cắt cụt ở cuối chuỗi (max_tokens):
+ * nếu JSON.parse toàn mảng thất bại, tự động cứu tất cả các đối tượng `{...}` hoàn chỉnh đã sinh.
+ */
+export function parseJsonArrayResilient(
+  raw: string,
+): Record<string, unknown>[] {
+  const trimmed = String(raw || '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  if (!trimmed) return [];
+
+  const firstBracket = trimmed.indexOf('[');
+  const lastBracket = trimmed.lastIndexOf(']');
+  if (firstBracket !== -1 && lastBracket > firstBracket) {
+    try {
+      const parsed: unknown = JSON.parse(
+        trimmed.slice(firstBracket, lastBracket + 1),
+      );
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object' && !Array.isArray(item),
+        );
+      }
+    } catch {
+      // Fall through to object-by-object salvage
+    }
+  }
+
+  // Cứu từng object {...} hoàn chỉnh trong mảng bị cắt dở
+  const startPos = firstBracket !== -1 ? firstBracket : 0;
+  const salvaged: Record<string, unknown>[] = [];
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  let objStart = -1;
+
+  for (let i = startPos; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && objStart !== -1) {
+          const candidate = trimmed.slice(objStart, i + 1);
+          try {
+            const parsedObj: unknown = JSON.parse(candidate);
+            if (
+              parsedObj &&
+              typeof parsedObj === 'object' &&
+              !Array.isArray(parsedObj)
+            ) {
+              salvaged.push(parsedObj as Record<string, unknown>);
+            }
+          } catch {
+            // Skip malformed fragment
+          }
+          objStart = -1;
+        }
+      }
+    }
+  }
+
+  return salvaged;
+}
+
 function isAnswerSectionHeadingLine(line: string): boolean {
   const trimmed = line
     .replace(/\*\*/g, '')
@@ -536,10 +830,7 @@ export function splitExamAndAnswerSections(
 
     // Trường hợp dòng "--- HẾT ---" nằm giữa trang và phía dưới cùng trang đó là nội dung đáp án
     if (endMarkerLineIdx >= 0) {
-      const beforeEnd = lines
-        .slice(0, endMarkerLineIdx + 1)
-        .join('\n')
-        .trim();
+      const beforeEnd = lines.slice(0, endMarkerLineIdx).join('\n').trim();
       const afterEnd = lines
         .slice(endMarkerLineIdx + 1)
         .join('\n')

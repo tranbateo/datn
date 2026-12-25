@@ -15,10 +15,15 @@ import {
 import { detectOutOfGradeQuery } from '../chat-rag/curriculum-guardrail';
 import {
   areStoredChunksGarbagePageMarkers,
+  chunkExamQuestionBlocks,
+  cleanExtractedQuestionContent,
   cleanPdfExtractedText,
+  extractExamQuestionBlocks,
   hasMeaningfulPdfText,
+  parseJsonArrayResilient,
   sanitizeMathAndMarkdownText,
   splitExamAndAnswerSections,
+  stripExamEndMarkers,
 } from './pdf-ocr.util';
 
 describe('AiProviderAdapter (Qwen3-8B / Ollama & Gemini)', () => {
@@ -543,6 +548,72 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
       expect(splitNoAns.hasExplicitAnswerSection).toBe(false);
       expect(splitNoAns.answerKeyText).toBe('');
       expect(splitNoAns.examText).toContain('Câu 1');
+    });
+
+    it('extracts all Vietnamese exam question blocks (including Câu 6 (0,5 điểm) & Bài 1..3), strips ----HẾT----, and salvages truncated JSON arrays', () => {
+      const fullExamText = [
+        'A. TRẮC NGHIỆM KHÁCH QUAN',
+        'Phần I: Câu trắc nghiệm nhiều phương án lựa chọn',
+        ...Array.from(
+          { length: 12 },
+          (_, i) =>
+            `Câu ${i + 1}. Nội dung câu trắc nghiệm số ${i + 1}\nA. 1  B. 2  C. 3  D. 4`,
+        ),
+        'Phần II: Câu trắc nghiệm đúng, sai',
+        'Câu 13. Bảng dữ liệu lớp 6A.\na) Ý a\nb) Ý b\nc) Ý c\nd) Ý d',
+        'Phần III: Trả lời ngắn (1 điểm)',
+        'Hãy viết câu trả lời/ đáp án vào bài làm mà không cần trình bày lời giải chi tiết.',
+        'Câu 14. Giá niêm yết 120 000 đồng, giảm 20%.',
+        'Câu 15: Các góc có trong hình vẽ bên là ...',
+        'B. TỰ LUẬN (5,0 điểm)',
+        'Bài 1. (1,5 điểm) Tìm x\na) x + 8,5 = 21,7\nb) x - 1/3 = (-4)/3',
+        'Bài 2. (1 điểm) Một lớp học có 40 học sinh.\na) Tính số học sinh mỗi loại.',
+        'Bài 3. (2 điểm) Cho đường thẳng xy.\na) Vẽ hình.\nb) Tính AB.',
+        'Câu 6 (0,5 điểm). Cho M = 1/3 + 2/3² + ... + 2023/3²⁰²³. So sánh M với 3/4.',
+        '----HẾT----',
+      ].join('\n');
+
+      const blocks = extractExamQuestionBlocks(fullExamText);
+      expect(blocks).toHaveLength(19);
+      expect(blocks[0].label).toBe('Câu 1');
+      expect(blocks[14].label).toBe('Câu 15');
+      expect(blocks[15].label).toBe('Bài 1');
+      expect(blocks[18].label).toBe('Câu 6');
+      expect(blocks[18].rawText).not.toContain('HẾT');
+      expect(stripExamEndMarkers('Cho M = 1/3.\n----HẾT----')).toBe(
+        'Cho M = 1/3.',
+      );
+
+      const chunks = chunkExamQuestionBlocks(fullExamText, 6, 3400);
+      expect(chunks.length).toBeGreaterThanOrEqual(3);
+      const totalChunkBlocks = chunks.reduce(
+        (sum, c) => sum + c.blocks.length,
+        0,
+      );
+      expect(totalChunkBlocks).toBe(19);
+
+      // Resilient JSON parser rescues all completed objects even if LLM output is truncated mid-array
+      const truncatedJson =
+        '[{"content": "Câu 1", "options": ["1", "2"]}, {"content": "Câu 2", "options": ["3", "4"]}, {"content": "Câu 3 bị cắt dở';
+      const salvaged = parseJsonArrayResilient(truncatedJson);
+      expect(salvaged).toHaveLength(2);
+      expect(salvaged[1].content).toBe('Câu 2');
+
+      // Strip leaked page markers, next-section headers, and truncated exam instructions from individual question content
+      const noisyQuestion = [
+        'Khi điều tra về hình thức biểu diễn dự thi văn nghệ ngày 20/11:',
+        '• Hát: 11 (Số bạn chọn)',
+        'd) Hình thức biểu diễn được chọn nhiều nhất là diễn kịch.',
+        '',
+        '--- Trang 3 ---',
+        'Phần III: Trả lời ngắn (1 điểm)',
+        'Hãy viết câu trả lời/',
+      ].join('\n');
+      const cleanedQuestion = cleanExtractedQuestionContent(noisyQuestion);
+      expect(cleanedQuestion).toContain('là diễn kịch.');
+      expect(cleanedQuestion).not.toContain('Trang 3');
+      expect(cleanedQuestion).not.toContain('Phần III');
+      expect(cleanedQuestion).not.toContain('Hãy viết câu trả lời');
     });
   });
 });

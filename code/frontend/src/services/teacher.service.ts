@@ -138,6 +138,19 @@ export const teacherService = {
       body: JSON.stringify({ status }),
     });
   },
+  deleteQuiz: (
+    id: string | number,
+  ): Promise<{
+    success: boolean;
+    id: string;
+    title: string;
+    deletedQuestionsCount: number;
+    deletedAttemptsCount: number;
+  }> => {
+    return fetchApi(`/teacher/quizzes/${id}`, {
+      method: 'DELETE',
+    });
+  },
   overrideAttemptScore: (attemptId: string, score: number, reason: string): Promise<any> => {
     return fetchApi(`/teacher/attempts/${attemptId}/score`, {
       method: 'PATCH',

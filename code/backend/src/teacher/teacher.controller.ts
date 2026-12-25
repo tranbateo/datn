@@ -141,6 +141,11 @@ export class TeacherController {
     return this.teacherService.updateQuizStatus(req.user.id, id, status);
   }
 
+  @Delete('quizzes/:id')
+  async deleteQuiz(@Req() req: any, @Param('id') id: string) {
+    return this.teacherService.deleteQuiz(req.user.id, id);
+  }
+
   @Patch('attempts/:attemptId/score')
   async updateAttemptScore(
     @Req() req: any,
