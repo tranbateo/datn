@@ -164,6 +164,7 @@ export const API_ENDPOINTS = {
     QUIZZES_AI_BUILD: '/teacher/quizzes/ai-build',
     QUIZ_DETAILS: (quizId: string) => `/teacher/quizzes/${quizId}/details`,
     QUIZ_STATUS: (quizId: string) => `/teacher/quizzes/${quizId}/status`,
+    QUIZ_DELETE: (quizId: string) => `/teacher/quizzes/${quizId}`,
     OVERRIDE_SCORE: (attemptId: string) => `/teacher/attempts/${attemptId}/score`,
     COURSES: '/teacher/courses',
     DOCUMENTS: '/teacher/documents',

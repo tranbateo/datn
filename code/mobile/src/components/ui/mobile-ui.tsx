@@ -873,7 +873,32 @@ export function formatReadableMath(raw: string): string {
     .replace(/\$(?=\\[a-zA-Z])/g, '')
     .replace(/(?<=\})\$|\$(?=\s*[=+\-×÷/])/g, '');
 
-  return convertLatexFragment(text, false);
+  const converted = convertLatexFragment(text, false);
+  const pageMarkerRegex = /^\s*(?:---+|===+)\s*Trang\s+\d+\s*(?:---+|===+)\s*$/i;
+  const trailingExamNoiseRegex =
+    /^(?:(?:#{1,4}\s*)?(?:\*{1,2})?)(?:(?:(?:I|II|III|IV|A|B|C)\.\s*(?:PHẦN\s+)?(?:TRẮC\s+NGHIỆM|TỰ\s+LUẬN)|PHẦN\s+(?:I|II|III|IV|\d+)\b)|(?:Hãy\s+viết\s+câu\s+trả\s+lời|Mỗi\s+ý\s+đúng\s+được|Thí\s+sinh\s+không\s+được|Giám\s+thị\s+không\s+giải\s+thích)|[-_=*—–]{2,}\s*HẾT\s*[-_=*—–]{2,})/i;
+
+  const lines = converted
+    .split('\n')
+    .filter((line) => !pageMarkerRegex.test(line.trim()));
+
+  while (lines.length > 1) {
+    const lastTrimmed = lines[lines.length - 1]
+      .replace(/\*\*/g, '')
+      .replace(/^#+\s*/, '')
+      .trim();
+    if (!lastTrimmed) {
+      lines.pop();
+      continue;
+    }
+    if (lastTrimmed.length <= 160 && trailingExamNoiseRegex.test(lastTrimmed)) {
+      lines.pop();
+      continue;
+    }
+    break;
+  }
+
+  return lines.join('\n').trim();
 }
 
 function normalizeHtmlBreaks(text: string): string {

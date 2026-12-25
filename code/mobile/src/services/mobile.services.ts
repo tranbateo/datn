@@ -1381,6 +1381,16 @@ export const teacherApi = {
         body: JSON.stringify({ status }),
       },
     ),
+  deleteQuiz: (quizId: string) =>
+    fetchApi<{
+      success: boolean;
+      id: string;
+      title: string;
+      deletedQuestionsCount: number;
+      deletedAttemptsCount: number;
+    }>(API_ENDPOINTS.TEACHER.QUIZ_DELETE(quizId), {
+      method: 'DELETE',
+    }),
   getDocuments: () =>
     fetchApi<TeacherDocumentItem[]>(API_ENDPOINTS.TEACHER.DOCUMENTS),
   updateDocumentStatus: (

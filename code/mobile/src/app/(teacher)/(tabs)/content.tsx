@@ -32,6 +32,7 @@ import {
   Card,
   EmptyView,
   ErrorView,
+  formatReadableMath,
   KeyboardSafeView,
   PrimaryButton,
   QuizAttemptViewerModal,
@@ -218,6 +219,50 @@ export default function TeacherContentScreen() {
     } finally {
       setUpdatingId(null);
     }
+  };
+
+  const handleDeleteQuiz = (q: {
+    id: string;
+    title: string;
+    questionsCount: number;
+    attemptsCount: number;
+  }) => {
+    const warning =
+      q.attemptsCount > 0
+        ? `Đề "${q.title}" (${q.questionsCount} câu) đã có ${q.attemptsCount} lượt học sinh nộp bài. Xóa đề sẽ đồng thời xóa toàn bộ câu hỏi và lịch sử bài làm liên quan (không thể khôi phục). Bạn chắc chắn muốn xóa?`
+        : `Xóa vĩnh viễn đề "${q.title}" (${q.questionsCount} câu hỏi) khỏi Ngân hàng đề?`;
+
+    Alert.alert('Xác nhận xóa đề kiểm tra', warning, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa vĩnh viễn',
+        style: 'destructive',
+        onPress: async () => {
+          setUpdatingId(q.id);
+          try {
+            const res = await teacherApi.deleteQuiz(q.id);
+            setQuizzes((prev) => prev.filter((item) => item.id !== q.id));
+            setSelectedQuiz((prev) => (prev && prev.id === q.id ? null : prev));
+            invalidateCache('teacher:');
+            Alert.alert(
+              'Đã xóa đề kiểm tra',
+              `Đã xóa "${res.title || q.title}" (${res.deletedQuestionsCount} câu hỏi${
+                res.deletedAttemptsCount > 0
+                  ? `, ${res.deletedAttemptsCount} lượt nộp`
+                  : ''
+              }) khỏi cơ sở dữ liệu.`,
+            );
+          } catch (err: unknown) {
+            Alert.alert(
+              'Lỗi xóa đề',
+              err instanceof Error ? err.message : 'Không thể xóa đề kiểm tra lúc này.',
+            );
+          } finally {
+            setUpdatingId(null);
+          }
+        },
+      },
+    ]);
   };
 
   const openCourseDetail = async (courseId: string) => {
@@ -536,6 +581,17 @@ export default function TeacherContentScreen() {
                           </Text>
                         </TouchableOpacity>
                       ) : null}
+
+                      <TouchableOpacity
+                        disabled={updatingId === q.id}
+                        onPress={() => handleDeleteQuiz(q)}
+                        style={[styles.smallBtn, { backgroundColor: p.roseSoft }]}
+                      >
+                        <Ionicons name="trash-outline" size={14} color={p.rose} />
+                        <Text style={{ color: p.rose, fontWeight: '800', fontSize: 12 }}>
+                          Xóa
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   </Card>
                 );
@@ -1009,14 +1065,14 @@ export default function TeacherContentScreen() {
                             key={oIdx}
                             style={{ fontSize: 13, color: p.textMuted, lineHeight: 19 }}
                           >
-                            {opt}
+                            {String.fromCharCode(65 + oIdx)}. {formatReadableMath(opt)}
                           </Text>
                         ))}
                       </View>
                     ) : null}
                     {q.correctOption ? (
                       <Text style={{ fontSize: 12, fontWeight: '800', color: p.emerald, marginTop: 2 }}>
-                        Đáp án đúng: {q.correctOption}
+                        Đáp án đúng: {formatReadableMath(q.correctOption)}
                       </Text>
                     ) : null}
                     {q.explanation ? (
@@ -1031,11 +1087,29 @@ export default function TeacherContentScreen() {
                 ))}
               </View>
 
-              <PrimaryButton
-                title="Đóng"
-                color={p.emerald}
-                onPress={() => setSelectedQuiz(null)}
-              />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <PrimaryButton
+                  title="Xóa đề này"
+                  icon="trash-outline"
+                  color={p.rose}
+                  loading={updatingId === selectedQuiz.id}
+                  onPress={() =>
+                    handleDeleteQuiz({
+                      id: selectedQuiz.id,
+                      title: selectedQuiz.title,
+                      questionsCount: selectedQuiz.questions.length,
+                      attemptsCount: selectedQuiz.attempts.length,
+                    })
+                  }
+                  style={{ flex: 1 }}
+                />
+                <PrimaryButton
+                  title="Đóng"
+                  color={p.emerald}
+                  onPress={() => setSelectedQuiz(null)}
+                  style={{ flex: 1 }}
+                />
+              </View>
             </ScrollView>
           ) : null}
         </SafeAreaView>
