@@ -2053,9 +2053,12 @@ export async function ocrPdfBufferWithGemini(
 
     const base64Pdf = buffer.toString('base64');
     const prompt = [
-      `Hãy đọc toàn bộ nội dung chữ, câu hỏi, đáp án A/B/C/D, bảng biểu và công thức trong tệp PDF "${fileName}" đính kèm.`,
-      `Giữ nguyên số thứ tự câu (Câu 1, Câu 2, Bài 1...), phương án A/B/C/D và lời giải nếu có. Dùng ký hiệu toán học Unicode trực quan (², ³, √, ×, ·, ≥, ≤, ⇒).`,
-      `Đánh dấu đầu mỗi trang bằng dòng riêng: === TRANG 1 ===, === TRANG 2 ===, ...`,
+      `Hãy đọc CHÍNH XÁC toàn bộ nội dung chữ, tiêu đề phần (PHẦN I: TRẮC NGHIỆM, PHẦN II: ĐÚNG/SAI, PHẦN III: TRẢ LỜI NGẮN, B. TỰ LUẬN, HƯỚNG DẪN CHẤM / ĐÁP ÁN...), câu hỏi, đáp án A/B/C/D, bảng biểu và công thức trong tệp PDF "${fileName}" đính kèm.`,
+      `QUY TẮC ĐỊNH DẠNG BẮT BUỘC:`,
+      `1. TUYỆT ĐỐI KHÔNG dùng dấu $ hay $$ hay mã LaTeX (như \\frac, \\dfrac, \\sqrt, \\cdot, \\times). Viết phân số trực quan dạng a/b (VD: 1/2 + (-3)/4), số mũ viết Unicode (², ³, ⁴, ⁵, ²⁰²³), ký hiệu toán viết Unicode (√, ×, ·, ÷, ≥, ≤, ≠, ⇒, ⇔, ∠, °, ℤ, ℕ).`,
+      `2. TUYỆT ĐỐI KHÔNG tạo thẻ ảnh giả Markdown như ![car](image) hay bảng | :--- | :--- |. Nếu trang có biểu đồ tranh hoặc bảng thống kê, hãy diễn giải từng dòng rõ ràng (VD: "• Quý 1: 3 ô tô nguyên; • Quý 2: 4 ô tô nguyên; Quy ước: 1 ô tô nguyên = 10 chiếc xe, nửa ô tô = 5 chiếc xe").`,
+      `3. Giữ nguyên số thứ tự câu (Câu 1, Câu 2, Bài 1...), phương án A/B/C/D, dòng "--- HẾT ---" và toàn bộ mục "HƯỚNG DẪN CHẤM" / "ĐÁP ÁN" ở các trang cuối nếu có.`,
+      `4. Đánh dấu đầu mỗi trang bằng dòng riêng: === TRANG 1 ===, === TRANG 2 ===, ...`,
       `Chỉ trả về nội dung đã đọc được, không thêm lời bình luận thừa.`,
     ].join('\n');
 

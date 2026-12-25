@@ -661,7 +661,7 @@ export default function TakeQuizPage() {
                 )}
               </div>
 
-              <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white mb-4 leading-relaxed">
+              <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white mb-4 leading-relaxed whitespace-pre-line">
                 {formatReadableFormula(cleanQuestionText)}
               </h3>
 

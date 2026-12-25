@@ -21,6 +21,7 @@ import {
   cleanStackedQuestionTags,
   normalizeAndValidateLlmQuestion,
 } from '../quiz/quiz-random-generator.helper';
+import { sanitizeMathAndMarkdownText } from '../common/pdf-ocr.util';
 
 @Injectable()
 export class TeacherService {
@@ -906,24 +907,35 @@ export class TeacherService {
         }
       }
 
-      const cleanedContent = cleanStackedQuestionTags(dto.content);
+      const cleanedContent = sanitizeMathAndMarkdownText(
+        cleanStackedQuestionTags(dto.content),
+      );
+      const sanitizedOpts = parsedOpts.map((o) =>
+        sanitizeMathAndMarkdownText(o),
+      );
+      const sanitizedCorrect = sanitizeMathAndMarkdownText(
+        String(dto.correctOption || ''),
+      );
+      const sanitizedExplanation = dto.explanation
+        ? sanitizeMathAndMarkdownText(String(dto.explanation))
+        : dto.explanation;
       const dedupeKey = `${dto.quizId}::${buildQuestionCanonicalKey(cleanedContent)}`;
       if (seenCreateKeys.has(dedupeKey)) continue;
       seenCreateKeys.add(dedupeKey);
 
       const validated = normalizeAndValidateLlmQuestion({
         content: cleanedContent,
-        options: parsedOpts,
-        correctOption: dto.correctOption,
-        explanation: dto.explanation,
+        options: sanitizedOpts,
+        correctOption: sanitizedCorrect,
+        explanation: sanitizedExplanation,
       });
 
       normalizedToCreate.push({
         quizId: dto.quizId,
         content: validated ? validated.content : cleanedContent,
-        options: JSON.stringify(validated ? validated.options : parsedOpts),
-        correctOption: validated ? validated.correctOption : dto.correctOption,
-        explanation: validated ? validated.explanation : dto.explanation,
+        options: JSON.stringify(validated ? validated.options : sanitizedOpts),
+        correctOption: validated ? validated.correctOption : sanitizedCorrect,
+        explanation: validated ? validated.explanation : sanitizedExplanation,
       });
     }
 
@@ -1003,10 +1015,8 @@ export class TeacherService {
       status: quiz.status,
       duration: quiz.duration,
       subject: quiz.subject,
-      questions: quiz.questions.map((q) => ({
-        id: q.id,
-        content: cleanStackedQuestionTags(q.content),
-        options:
+      questions: quiz.questions.map((q) => {
+        const rawOpts =
           typeof q.options === 'string'
             ? (() => {
                 try {
@@ -1017,10 +1027,29 @@ export class TeacherService {
               })()
             : Array.isArray(q.options)
               ? q.options
-              : [],
-        correctOption: q.correctOption,
-        explanation: q.explanation,
-      })),
+              : [];
+        return {
+          id: q.id,
+          content: sanitizeMathAndMarkdownText(
+            cleanStackedQuestionTags(q.content),
+          ),
+          options: rawOpts.map((o) =>
+            sanitizeMathAndMarkdownText(
+              typeof o === 'string' ||
+                typeof o === 'number' ||
+                typeof o === 'boolean'
+                ? String(o)
+                : '',
+            ),
+          ),
+          correctOption: sanitizeMathAndMarkdownText(
+            String(q.correctOption || ''),
+          ),
+          explanation: q.explanation
+            ? sanitizeMathAndMarkdownText(String(q.explanation))
+            : q.explanation,
+        };
+      }),
       attempts: scopedAttempts,
     };
   }
@@ -1193,26 +1222,41 @@ export class TeacherService {
             }
           }
 
-          const cleanedContent = cleanStackedQuestionTags(q.content);
+          const cleanedContent = sanitizeMathAndMarkdownText(
+            cleanStackedQuestionTags(q.content),
+          );
+          const sanitizedOpts = parsedOpts.map((o) =>
+            sanitizeMathAndMarkdownText(o),
+          );
+          const sanitizedCorrect = sanitizeMathAndMarkdownText(
+            String(q.correctOption || ''),
+          );
+          const sanitizedExplanation = sanitizeMathAndMarkdownText(
+            String(q.explanation || ''),
+          );
           const key = buildQuestionCanonicalKey(cleanedContent);
           if (key && seenKeys.has(key)) continue;
           if (key) seenKeys.add(key);
 
           const validated = normalizeAndValidateLlmQuestion({
             content: cleanedContent,
-            options: parsedOpts,
-            correctOption: q.correctOption,
-            explanation: q.explanation,
+            options: sanitizedOpts,
+            correctOption: sanitizedCorrect,
+            explanation: sanitizedExplanation,
           });
 
           cleanedQuestions.push({
             quizId: quiz.id,
             content: validated ? validated.content : cleanedContent,
-            options: JSON.stringify(validated ? validated.options : parsedOpts),
+            options: JSON.stringify(
+              validated ? validated.options : sanitizedOpts,
+            ),
             correctOption: validated
               ? validated.correctOption
-              : q.correctOption,
-            explanation: validated ? validated.explanation : q.explanation,
+              : sanitizedCorrect,
+            explanation: validated
+              ? validated.explanation
+              : sanitizedExplanation,
           });
         }
 

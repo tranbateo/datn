@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { teacherService } from "@/services/teacher.service";
 import { notify } from "@/lib/toast";
+import { formatReadableFormula } from "@/lib/format-formula";
 
 interface CourseOption {
   id: string;
@@ -64,6 +65,9 @@ export default function PdfQuizImportModal({
     fileName: string;
     totalPages: number;
     usedOcr: boolean;
+    hasExplicitAnswerSection: boolean;
+    examPageCount: number;
+    answerPageCount: number;
     answeredFromPdfCount: number;
     solvedByAiCount: number;
   } | null>(null);
@@ -134,7 +138,13 @@ export default function PdfQuizImportModal({
               suggestedTitle: startRes.suggestedTitle || "",
               totalPages: startRes.totalPages || 1,
               usedOcr: Boolean(startRes.usedOcr),
-              extractedCount: startRes.extractedCount || startRes.questions.length,
+              hasExplicitAnswerSection: Boolean(
+                startRes.hasExplicitAnswerSection,
+              ),
+              examPageCount: startRes.examPageCount || startRes.totalPages || 1,
+              answerPageCount: startRes.answerPageCount || 0,
+              extractedCount:
+                startRes.extractedCount || startRes.questions.length,
               answeredFromPdfCount: startRes.answeredFromPdfCount || 0,
               solvedByAiCount: startRes.solvedByAiCount || 0,
               questions: startRes.questions,
@@ -152,7 +162,15 @@ export default function PdfQuizImportModal({
           setParseStage(poll.stage || "Đang xử lý đề PDF...");
           setParseProgress(poll.progress || 20);
           if (poll.status === "COMPLETED" && poll.result) {
-            finalResult = poll.result;
+            finalResult = {
+              ...poll.result,
+              hasExplicitAnswerSection: Boolean(
+                poll.result.hasExplicitAnswerSection,
+              ),
+              examPageCount:
+                poll.result.examPageCount || poll.result.totalPages || 1,
+              answerPageCount: poll.result.answerPageCount || 0,
+            };
             break;
           }
           if (poll.status === "FAILED") {
@@ -182,15 +200,21 @@ export default function PdfQuizImportModal({
         fileName: finalResult.fileName,
         totalPages: finalResult.totalPages,
         usedOcr: finalResult.usedOcr,
+        hasExplicitAnswerSection: Boolean(finalResult.hasExplicitAnswerSection),
+        examPageCount: finalResult.examPageCount || finalResult.totalPages || 1,
+        answerPageCount: finalResult.answerPageCount || 0,
         answeredFromPdfCount: finalResult.answeredFromPdfCount,
         solvedByAiCount: finalResult.solvedByAiCount,
       });
       setQuestions(
         (finalResult.questions || []).map((q) => ({
           ...q,
+          content: formatReadableFormula(q.content),
+          correctOption: formatReadableFormula(q.correctOption),
+          explanation: formatReadableFormula(q.explanation),
           options:
             q.questionType === "MULTIPLE_CHOICE"
-              ? [...q.options, "", "", "", ""].slice(0, 4)
+              ? [...q.options.map((o) => formatReadableFormula(o)), "", "", "", ""].slice(0, 4)
               : [],
         })),
       );
@@ -490,6 +514,11 @@ export default function PdfQuizImportModal({
                       AI tự giải: {metaInfo.solvedByAiCount} câu
                     </span>
                   )}
+                  {metaInfo?.hasExplicitAnswerSection && (
+                    <span className="px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
+                      Đã tách riêng Đề ({metaInfo.examPageCount} trang) & Đáp án ({metaInfo.answerPageCount} trang)
+                    </span>
+                  )}
                   {metaInfo?.usedOcr && (
                     <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
                       Đã OCR PDF scan
@@ -689,8 +718,8 @@ export default function PdfQuizImportModal({
                       <label className="block text-[11px] font-bold text-gray-500 mb-1">
                         Hướng dẫn giải (AI dùng để sửa lỗi khi HS làm sai)
                       </label>
-                      <input
-                        type="text"
+                      <textarea
+                        rows={2}
                         value={q.explanation}
                         onChange={(e) => {
                           const next = [...questions];
@@ -700,8 +729,8 @@ export default function PdfQuizImportModal({
                           };
                           setQuestions(next);
                         }}
-                        placeholder="Bước 1..., Bước 2..."
-                        className="w-full px-3 py-1.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-xs"
+                        placeholder="Công thức: ... Bước 1..., Bước 2..."
+                        className="w-full px-3 py-1.5 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-xs resize-y"
                       />
                     </div>
                   </div>

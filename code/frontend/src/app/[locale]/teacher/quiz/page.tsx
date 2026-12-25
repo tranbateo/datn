@@ -22,6 +22,7 @@ import { teacherService } from "@/services/teacher.service";
 import { useState, useEffect, useMemo } from "react";
 import AiQuizBuilderModal from "@/components/teacher/AiQuizBuilderModal";
 import PdfQuizImportModal from "@/components/teacher/PdfQuizImportModal";
+import { formatReadableFormula } from "@/lib/format-formula";
 
 interface QuizData {
   id: string | number;
@@ -902,13 +903,18 @@ export default function TeacherQuestionBankPage() {
                         key={q.id}
                         className="p-4 rounded-xl border border-gray-200/80 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40 space-y-2"
                       >
-                        <div className="text-sm font-bold text-gray-900 dark:text-white">
-                          Câu {idx + 1}: {q.content}
+                        <div className="text-sm font-bold text-gray-900 dark:text-white whitespace-pre-line">
+                          Câu {idx + 1}: {formatReadableFormula(q.content)}
                         </div>
                         {q.options && q.options.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                             {q.options.map((opt, oIdx) => {
+                              const formattedOpt = formatReadableFormula(opt);
+                              const formattedCorrect = formatReadableFormula(
+                                q.correctOption,
+                              );
                               const isCorrect =
+                                formattedOpt === formattedCorrect ||
                                 opt === q.correctOption ||
                                 String(oIdx) === String(q.correctOption);
                               return (
@@ -920,18 +926,20 @@ export default function TeacherQuestionBankPage() {
                                       : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300"
                                   }`}
                                 >
-                                  {String.fromCharCode(65 + oIdx)}. {opt}
+                                  {String.fromCharCode(65 + oIdx)}.{" "}
+                                  {formattedOpt}
                                 </div>
                               );
                             })}
                           </div>
                         )}
-                        <div className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
-                          Đáp án chuẩn: {q.correctOption}
+                        <div className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold whitespace-pre-line">
+                          Đáp án chuẩn: {formatReadableFormula(q.correctOption)}
                         </div>
                         {q.explanation && (
-                          <div className="text-xs text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-900 p-2.5 rounded-lg border border-gray-100 dark:border-gray-800">
-                            <strong>Hướng dẫn giải:</strong> {q.explanation}
+                          <div className="text-xs text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-900 p-2.5 rounded-lg border border-gray-100 dark:border-gray-800 whitespace-pre-line">
+                            <strong>Hướng dẫn giải:</strong>{" "}
+                            {formatReadableFormula(q.explanation)}
                           </div>
                         )}
                       </div>

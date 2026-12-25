@@ -547,6 +547,26 @@ function convertLatexFragment(raw: string, isInsideMathBlock: boolean): string {
     text = text.replace(/\s*&\s*/g, ' ');
   }
 
+  // Early degree & superscript conversion so \frac{2023}{3^{2023}} -> 2023/3²⁰²³ cleanly
+  text = text
+    .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
+    .replace(/\^\s*\\circ\b/g, '°')
+    .replace(/\\degree\b/g, '°')
+    .replace(/\^\{([0-9+\-()ni]+)\}/g, (_, g: string) => {
+      const clean = g.trim();
+      if (canConvertAll(clean, SUPERSCRIPT_MAP)) return toSuperscript(clean);
+      return `^(${clean})`;
+    })
+    .replace(/\^([0-9]+)(?![a-zA-Z])/g, (_, g: string) => {
+      if (canConvertAll(g, SUPERSCRIPT_MAP)) return toSuperscript(g);
+      return `^${g}`;
+    })
+    .replace(/_\{([0-9+\-()ni]+)\}/g, (_, g: string) => {
+      const clean = g.trim();
+      if (canConvertAll(clean, SUBSCRIPT_MAP)) return toSubscript(clean);
+      return `_${clean}`;
+    });
+
   // Unwrap nested brace commands iteratively (handles nested \frac, \sqrt, \text, etc.)
   for (let pass = 0; pass < 4; pass++) {
     const prev = text;
@@ -700,7 +720,10 @@ function convertLatexFragment(raw: string, isInsideMathBlock: boolean): string {
       if (canConvertAll(clean, SUPERSCRIPT_MAP)) return toSuperscript(clean);
       return `^(${clean})`;
     })
-    .replace(/\^([0-9nmkx])(?![0-9a-zA-Z])/g, (_, g: string) =>
+    .replace(/\^([0-9]+)(?![a-zA-Z])/g, (_, g: string) =>
+      canConvertAll(g, SUPERSCRIPT_MAP) ? toSuperscript(g) : `^${g}`,
+    )
+    .replace(/\^([nmkx])(?![0-9a-zA-Z])/g, (_, g: string) =>
       SUPERSCRIPT_MAP[g] ? toSuperscript(g) : `^${g}`,
     )
     .replace(/_\{([^{}]+)\}/g, (_, g: string) => {
@@ -741,9 +764,92 @@ function convertLatexFragment(raw: string, isInsideMathBlock: boolean): string {
   return text;
 }
 
+function cleanMobileOcrArtifacts(input: string): string {
+  // 1. Clean fake OCR image tags (![car](image), ![car_half](image), ![car_legend](image))
+  let text = input.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, rawAlt: string) => {
+    const alt = rawAlt.trim().toLowerCase();
+    const isHalf = /half|nua|nửa|0[.,]5/.test(alt);
+    const isLegend = /legend|key|quy_uoc|quy uoc|full|whole/.test(alt);
+    let icon = '';
+    if (/car|oto|ô tô|xe/.test(alt)) icon = '🚗';
+    else if (/star|sao/.test(alt)) icon = '⭐';
+    else if (/apple|tao|táo/.test(alt)) icon = '🍎';
+    else if (/book|sach|sách/.test(alt)) icon = '📘';
+    else if (/tree|cay|cây/.test(alt)) icon = '🌳';
+    else if (/flower|hoa/.test(alt)) icon = '🌸';
+    else if (/ball|bong|bóng/.test(alt)) icon = '⚽';
+    else if (/house|nha|nhà/.test(alt)) icon = '🏠';
+    else if (/person|student|hoc_sinh|nguoi|người/.test(alt)) icon = '🧑';
+    if (icon) {
+      if (isHalf) return `nửa ${icon}`;
+      if (isLegend) return `1 ${icon}`;
+      return icon;
+    }
+    const cleanAlt = rawAlt.replace(/[_-]+/g, ' ').trim();
+    return cleanAlt && cleanAlt.toLowerCase() !== 'image'
+      ? `[Hình: ${cleanAlt}]`
+      : '[Hình minh họa]';
+  });
+
+  // 2. Clean collapsed inline Markdown tables (| Quý 1 | ... | | :--- | :--- |)
+  if (text.includes('|')) {
+    const splitRows = text.replace(
+      /\|\s*\|\s*(?=(?:[:\-\s|]+|[^|\n]+\|))/g,
+      '|\n| ',
+    );
+    const lines = splitRows.split('\n');
+    const outLines: string[] = [];
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      const inlineMatch = !trimmed.startsWith('|')
+        ? trimmed.match(/\s*\|(?=\s*[^|\n]+\|)/)
+        : null;
+      const inlineIdx =
+        inlineMatch && typeof inlineMatch.index === 'number'
+          ? inlineMatch.index
+          : -1;
+      let prefix = '';
+      let candidate = trimmed;
+      if (inlineIdx > 0 && (trimmed.match(/\|/g) || []).length >= 2) {
+        prefix = trimmed.slice(0, inlineIdx).trim();
+        candidate = trimmed.slice(inlineIdx).trim();
+      }
+      if (candidate.startsWith('|') && (candidate.match(/\|/g) || []).length >= 2) {
+        const lastPipe = candidate.lastIndexOf('|');
+        const tablePart = candidate.slice(0, lastPipe + 1);
+        const trailingNote = candidate.slice(lastPipe + 1).trim();
+        const cells = tablePart
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+        const isSep =
+          cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+        if (prefix) outLines.push(prefix);
+        if (!isSep) {
+          const nonEmpty = cells.filter(Boolean);
+          if (nonEmpty.length === 2) {
+            outLines.push(`• ${nonEmpty[0]}: ${nonEmpty[1]}`);
+          } else if (nonEmpty.length > 2) {
+            outLines.push(`• ${nonEmpty.join(' | ')}`);
+          } else if (nonEmpty.length === 1) {
+            outLines.push(`• ${nonEmpty[0]}`);
+          }
+        }
+        if (trailingNote) outLines.push(trailingNote);
+        continue;
+      }
+      outLines.push(rawLine);
+    }
+    text = outLines.join('\n');
+  }
+
+  return text;
+}
+
 export function formatReadableMath(raw: string): string {
   if (!raw) return '';
-  let text = raw;
+  let text = cleanMobileOcrArtifacts(raw);
 
   // Convert complete LaTeX math blocks first so internal & and \\ are safely cleaned
   text = text
@@ -763,7 +869,9 @@ export function formatReadableMath(raw: string): string {
   // Strip any orphan/mid-stream delimiters (e.g. while SSE is still streaming)
   text = text
     .replace(/\\\[|\\\]|\\\(|\\\)/g, '')
-    .replace(/^\s*\$\$\s*$/gm, '');
+    .replace(/^\s*\$\$\s*$/gm, '')
+    .replace(/\$(?=\\[a-zA-Z])/g, '')
+    .replace(/(?<=\})\$|\$(?=\s*[=+\-×÷/])/g, '');
 
   return convertLatexFragment(text, false);
 }

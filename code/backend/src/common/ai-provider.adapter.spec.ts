@@ -17,6 +17,8 @@ import {
   areStoredChunksGarbagePageMarkers,
   cleanPdfExtractedText,
   hasMeaningfulPdfText,
+  sanitizeMathAndMarkdownText,
+  splitExamAndAnswerSections,
 } from './pdf-ocr.util';
 
 describe('AiProviderAdapter (Qwen3-8B / Ollama & Gemini)', () => {
@@ -475,6 +477,72 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
       expect(
         areStoredChunksGarbagePageMarkers([{ content: realExamText }]),
       ).toBe(false);
+    });
+
+    it('sanitizes raw LaTeX ($...$, \\frac, powers), fake OCR image tags, and collapsed Markdown tables cleanly', () => {
+      expect(
+        sanitizeMathAndMarkdownText('Tổng $\\frac{1}{2} + \\frac{-3}{4}$ bằng'),
+      ).toBe('Tổng 1/2 + (-3)/4 bằng');
+
+      expect(sanitizeMathAndMarkdownText('$11$ chiếc.')).toBe('11 chiếc.');
+      expect(sanitizeMathAndMarkdownText('$110$ chiếc.')).toBe('110 chiếc.');
+
+      expect(
+        sanitizeMathAndMarkdownText(
+          'Cho $M = \\frac{1}{3} + \\frac{2}{3^2} + \\dots + \\frac{2023}{3^{2023}}$. So sánh $M$ với $\\frac{3}{4}$.',
+        ),
+      ).toBe('Cho M = 1/3 + 2/3² + … + 2023/3²⁰²³. So sánh M với 3/4.');
+
+      const carQuestionRaw =
+        'Một cửa hàng bán ô tô thống kê số lượng ô tô bán được trong bốn quý năm 2021 được kết quả như sau. Tổng số xe bán được trong bốn quý là | Quý 1 | ![car](image) ![car](image) ![car](image) | | :--- | :--- | | Quý 2 | ![car](image) ![car](image) ![car](image) ![car](image) | | Quý 3 | ![car](image) ![car](image) ![car](image) | | Quý 4 | ![car](image) ![car](image) ![car](image) | ![car_legend](image): $10$ chiếc xe; ![car_half](image): $5$ chiếc xe';
+
+      const cleanedCarQuestion = sanitizeMathAndMarkdownText(carQuestionRaw);
+      expect(cleanedCarQuestion).not.toContain('$');
+      expect(cleanedCarQuestion).not.toContain('![car]');
+      expect(cleanedCarQuestion).not.toContain(':---');
+      expect(cleanedCarQuestion).toContain('• Quý 1: 🚗 🚗 🚗');
+      expect(cleanedCarQuestion).toContain('• Quý 2: 🚗 🚗 🚗 🚗');
+      expect(cleanedCarQuestion).toContain(
+        '1 🚗: 10 chiếc xe; nửa 🚗: 5 chiếc xe',
+      );
+    });
+
+    it('cleanly separates top Exam Questions section from bottom Official Answer Key section without false positives', () => {
+      const hk2Pages = [
+        {
+          pageNumber: 1,
+          text: 'A. TRẮC NGHIỆM KHÁCH QUAN\nPhần I: Câu trắc nghiệm nhiều phương án lựa chọn\nCâu 1. Số đối của 5/7 là:\nA. -5/7  B. 5/7  C. 7/5  D. -7/5\nCâu 3. Tổng 1/2 + (-3)/4 bằng:\nA. -1/4  B. 1/4  C. -2/6  D. 5/4',
+        },
+        {
+          pageNumber: 2,
+          text: 'Phần III: Trả lời ngắn (1 điểm)\nHãy viết câu trả lời/ đáp án vào bài làm mà không cần trình bày lời giải chi tiết.\nCâu 14. Giá niêm yết 120 000 đồng, giảm 20%.\nB. TỰ LUẬN (5,0 điểm)\nBài 1. Tìm x: a) x + 8,5 = 21,7\n----HẾT----',
+        },
+        {
+          pageNumber: 3,
+          text: 'HƯỚNG DẪN CHẤM BÀI KIỂM TRA HỌC KÌ II\nMÔN TOÁN 6\nCâu | 1 | 2 | 3\nĐáp án | A | C | A\nB. TỰ LUẬN: Bài 1: a) x = 13,2',
+        },
+      ];
+
+      const splitHk2 = splitExamAndAnswerSections(hk2Pages);
+      expect(splitHk2.hasExplicitAnswerSection).toBe(true);
+      expect(splitHk2.examPageNumbers).toEqual([1, 2]);
+      expect(splitHk2.answerPageNumbers).toEqual([3]);
+      expect(splitHk2.examText).toContain('Câu 14');
+      expect(splitHk2.examText).toContain('Bài 1. Tìm x');
+      expect(splitHk2.examText).not.toContain('HƯỚNG DẪN CHẤM');
+      expect(splitHk2.answerKeyText).toContain('HƯỚNG DẪN CHẤM');
+      expect(splitHk2.answerKeyText).toContain('x = 13,2');
+
+      const noAnswerPages = [
+        {
+          pageNumber: 1,
+          text: 'ĐỀ KIỂM TRA 15 PHÚT TOÁN 6\nCâu 1. Kết quả 2 + 3 là:\nA. 4  B. 5  C. 6  D. 7',
+        },
+      ];
+      const splitNoAns = splitExamAndAnswerSections(noAnswerPages);
+      expect(splitNoAns.hasExplicitAnswerSection).toBe(false);
+      expect(splitNoAns.answerKeyText).toBe('');
+      expect(splitNoAns.examText).toContain('Câu 1');
     });
   });
 });

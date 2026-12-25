@@ -9,6 +9,583 @@ const logger = new Logger('PdfOcrUtil');
 
 export const MAX_SCAN_OCR_PAGES = 16;
 
+const SUPERSCRIPT_CHAR_MAP: Record<string, string> = {
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+  '+': '⁺',
+  '-': '⁻',
+  '=': '⁼',
+  '(': '⁽',
+  ')': '⁾',
+  n: 'ⁿ',
+  i: 'ⁱ',
+  x: 'ˣ',
+  m: 'ᵐ',
+  k: 'ᵏ',
+};
+
+const SUBSCRIPT_CHAR_MAP: Record<string, string> = {
+  '0': '₀',
+  '1': '₁',
+  '2': '₂',
+  '3': '₃',
+  '4': '₄',
+  '5': '₅',
+  '6': '₆',
+  '7': '₇',
+  '8': '₈',
+  '9': '₉',
+  '+': '₊',
+  '-': '₋',
+  '=': '₌',
+  '(': '₍',
+  ')': '₎',
+  n: 'ₙ',
+  i: 'ᵢ',
+};
+
+function mapAllChars(
+  str: string,
+  table: Record<string, string>,
+): string | null {
+  if (!str) return null;
+  let out = '';
+  for (const ch of str) {
+    if (!table[ch]) return null;
+    out += table[ch];
+  }
+  return out;
+}
+
+function wrapFractionPart(expr: string): string {
+  const trimmed = expr.trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z0-9πΔℕℤℚℝℂ⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉.,]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
+    return trimmed;
+  }
+  return `(${trimmed})`;
+}
+
+function replaceFakeOcrImageTags(input: string): string {
+  return input.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, rawAlt: string) => {
+    const alt = rawAlt.trim().toLowerCase();
+    const isHalf = /half|nua|nửa|0[.,]5/.test(alt);
+    const isLegend = /legend|key|quy_uoc|quy uoc|full|whole/.test(alt);
+
+    let icon = '';
+    if (/car|oto|ô tô|xe/.test(alt)) icon = '🚗';
+    else if (/star|sao/.test(alt)) icon = '⭐';
+    else if (/apple|tao|táo/.test(alt)) icon = '🍎';
+    else if (/book|sach|sách/.test(alt)) icon = '📘';
+    else if (/tree|cay|cây/.test(alt)) icon = '🌳';
+    else if (/flower|hoa/.test(alt)) icon = '🌸';
+    else if (/ball|bong|bóng/.test(alt)) icon = '⚽';
+    else if (/house|nha|nhà/.test(alt)) icon = '🏠';
+    else if (/person|student|hoc_sinh|nguoi|người/.test(alt)) icon = '🧑';
+    else if (/fish|ca|cá/.test(alt)) icon = '🐟';
+    else if (/pencil|but|bút/.test(alt)) icon = '✏️';
+
+    if (icon) {
+      if (isHalf) return `nửa ${icon}`;
+      if (isLegend) return `1 ${icon}`;
+      return icon;
+    }
+    const cleanAlt = rawAlt.replace(/[_-]+/g, ' ').trim();
+    if (!cleanAlt || cleanAlt.toLowerCase() === 'image') {
+      return '[Hình minh họa]';
+    }
+    return `[Hình: ${cleanAlt}]`;
+  });
+}
+
+function formatCollapsedOrMarkdownTables(input: string): string {
+  let text = input;
+
+  // 1. Tách các bảng Markdown bị ép dính trên 1 dòng: "| Quý 1 | ... | | :--- | :--- | | Quý 2 | ... |"
+  text = text.replace(/\|\s*\|\s*(?=(?:[:\-\s|]+|[^|\n]+\|))/g, '|\n| ');
+
+  // 2. Chuyển đổi từng khối dòng bảng Markdown thành danh sách gạch đầu dòng sạch, loại bỏ hoàn toàn dòng "| :--- | :--- |"
+  const lines = text.split('\n');
+  const outLines: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    // Dòng chứa 1 đoạn mở đầu câu hỏi rồi nối liền bảng Markdown trên cùng 1 dòng (VD: "Tổng số xe là | Quý 1 | 🚗 |")
+    const inlineTableMatch = !trimmed.startsWith('|')
+      ? trimmed.match(/\s*\|(?=\s*[^|\n]+\|)/)
+      : null;
+    const inlineTableIdx =
+      inlineTableMatch && typeof inlineTableMatch.index === 'number'
+        ? inlineTableMatch.index
+        : -1;
+    let prefixText = '';
+    let candidateTable = trimmed;
+    if (inlineTableIdx > 0 && (trimmed.match(/\|/g) || []).length >= 2) {
+      prefixText = trimmed.slice(0, inlineTableIdx).trim();
+      candidateTable = trimmed.slice(inlineTableIdx).trim();
+    }
+
+    if (
+      candidateTable.startsWith('|') &&
+      (candidateTable.match(/\|/g) || []).length >= 2
+    ) {
+      // Nếu phần cuối dòng sau dấu | cuối cùng còn có chú thích (VD: "| 1 🚗: 10 chiếc xe; nửa 🚗: 5 chiếc xe")
+      const lastPipe = candidateTable.lastIndexOf('|');
+      const tablePart = candidateTable.slice(0, lastPipe + 1);
+      const trailingNote = candidateTable.slice(lastPipe + 1).trim();
+
+      const cells = tablePart
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((c) => c.trim());
+
+      const isSeparatorRow =
+        cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+
+      if (prefixText) {
+        outLines.push(prefixText);
+      }
+
+      if (!isSeparatorRow) {
+        const nonEmptyCells = cells.filter(Boolean);
+        if (nonEmptyCells.length === 2) {
+          outLines.push(`• ${nonEmptyCells[0]}: ${nonEmptyCells[1]}`);
+        } else if (nonEmptyCells.length > 2) {
+          outLines.push(`• ${nonEmptyCells.join(' | ')}`);
+        } else if (nonEmptyCells.length === 1) {
+          outLines.push(`• ${nonEmptyCells[0]}`);
+        }
+      }
+
+      if (trailingNote) {
+        outLines.push(trailingNote);
+      }
+      continue;
+    }
+
+    outLines.push(rawLine);
+  }
+
+  return outLines.join('\n');
+}
+
+function convertLatexMathCore(raw: string, isMathBlock: boolean): string {
+  let text = raw;
+
+  // Môi trường cases / hệ phương trình
+  text = text.replace(
+    /\\begin\{d?cases\}([\s\S]*?)\\end\{d?cases\}/g,
+    (_, body: string) => {
+      const rows = body
+        .replace(/\\\\(?:\[[^\]]*\])?/g, '\n')
+        .split('\n')
+        .map((r) =>
+          r
+            .replace(/\s*&\s*/g, ', ')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        )
+        .filter(Boolean);
+      return rows.map((r) => `• ${r}`).join('\n');
+    },
+  );
+
+  // Loại bỏ wrapper môi trường LaTeX khác (align, array, equation...)
+  text = text
+    .replace(/\\begin\{array\}(?:\[[^\]]*\])?\{[^}]*\}/g, '')
+    .replace(/\\begin\{[a-zA-Z*]+\}(?:\[[^\]]*\])?/g, '')
+    .replace(/\\end\{[a-zA-Z*]+\}/g, '');
+
+  if (isMathBlock) {
+    text = text.replace(/\\{2}\*?(?:\[[^\]]*\])?/g, '\n');
+    text = text.replace(/\s*&\s*/g, ' ');
+  } else {
+    text = text.replace(/\\{2}\*?(?:\[[^\]]*\])?(?=\s*(?:\n|$))/g, '\n');
+  }
+
+  // Ký hiệu độ và số mũ/chỉ số đơn giản đổi sớm để \frac{2023}{3^{2023}} -> 2023/3²⁰²³ không bị vướng ngoặc nhọn lồng nhau
+  text = text
+    .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
+    .replace(/\^\s*\\circ\b/g, '°')
+    .replace(/\\degree\b/g, '°')
+    .replace(/\^\{([0-9+\-()nmkxi]+)\}/g, (_, g: string) => {
+      const clean = g.trim();
+      return mapAllChars(clean, SUPERSCRIPT_CHAR_MAP) ?? `^(${clean})`;
+    })
+    .replace(/\^([0-9]+)(?![a-zA-Z])/g, (_, g: string) => {
+      return mapAllChars(g, SUPERSCRIPT_CHAR_MAP) ?? `^${g}`;
+    })
+    .replace(/_\{([0-9+\-()ni]+)\}/g, (_, g: string) => {
+      const clean = g.trim();
+      return mapAllChars(clean, SUBSCRIPT_CHAR_MAP) ?? `_${clean}`;
+    });
+
+  // Xử lý lặp nhiều vòng cho \frac, \dfrac, \tfrac, \sqrt, \mathbb, \text, \widehat lồng nhau
+  for (let pass = 0; pass < 4; pass++) {
+    const prev = text;
+    text = text
+      .replace(/\\mathbb\{N\}\s*\^\s*\{\*\}/g, 'ℕ*')
+      .replace(/\\mathbb\{N\}\s*\^\s*\*/g, 'ℕ*')
+      .replace(/\\mathbb\{N\}/g, 'ℕ')
+      .replace(/\\mathbb\{Z\}/g, 'ℤ')
+      .replace(/\\mathbb\{Q\}/g, 'ℚ')
+      .replace(/\\mathbb\{R\}/g, 'ℝ')
+      .replace(/\\mathbb\{C\}/g, 'ℂ')
+      .replace(/\\boxed\{([^{}]+)\}/g, '$1')
+      .replace(
+        /\\(?:text|textbf|textit|textrm|mathrm|mathbf|mathit|mathsf|mathtt|operatorname)\{([^{}]+)\}/g,
+        '$1',
+      )
+      .replace(/\\(?:overline|underline)\{([^{}]+)\}/g, '$1')
+      .replace(/\\(?:widehat|hat)\{([A-Z]{1,3})\}/g, '∠$1')
+      .replace(/\\(?:widehat|hat)\{([^{}]+)\}/g, '$1')
+      .replace(/\\(?:overrightarrow|vec)\{([^{}]+)\}/g, '$1⃗')
+      .replace(/\\phantom\{([^{}]+)\}/g, '')
+      .replace(
+        /\\sqrt\[([^\]]+)\]\{([^{}]+)\}/g,
+        (_, deg: string, inner: string) => {
+          const cleanDeg = deg.trim();
+          const sup = mapAllChars(cleanDeg, SUPERSCRIPT_CHAR_MAP) ?? cleanDeg;
+          return `${sup}√${wrapFractionPart(inner)}`;
+        },
+      )
+      .replace(
+        /\\sqrt\{([^{}]+)\}/g,
+        (_, inner: string) => `√${wrapFractionPart(inner)}`,
+      )
+      .replace(
+        /\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}/g,
+        (_, num: string, den: string) =>
+          `${wrapFractionPart(num)}/${wrapFractionPart(den)}`,
+      )
+      // Dạng viết tắt \frac12 -> 1/2
+      .replace(/\\(?:d|t)?frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])/g, '$1/$2');
+    if (text === prev) break;
+  }
+
+  // Ký hiệu độ: 90^{\circ}, 90^\circ, \degree
+  text = text
+    .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
+    .replace(/\^\s*\\circ\b/g, '°')
+    .replace(/\\degree\b/g, '°');
+
+  // Lệnh định cỡ, khoảng trắng LaTeX
+  text = text
+    .replace(/\\(?:left|right)\s*\./g, '')
+    .replace(
+      /\\(?:left|right|bigl|bigr|Bigl|Bigr|biggl|biggr|Biggl|Biggr|big|Big|bigg|Bigg)\b/g,
+      '',
+    )
+    .replace(
+      /\\(?:displaystyle|textstyle|scriptstyle|limits|nolimits|notag|nonumber)\b/g,
+      '',
+    )
+    .replace(/\\(?:qquad|quad)\b/g, ' ')
+    .replace(/\\[,;:! ]/g, ' ')
+    .replace(/\\\{/g, '{')
+    .replace(/\\\}/g, '}')
+    .replace(/\\%/g, '%')
+    .replace(/\\_/g, '_')
+    .replace(/\\#/g, '#');
+
+  // Các ký hiệu toán học, quan hệ, tập hợp, Hy Lạp
+  text = text
+    .replace(/\\cdots\b/g, '···')
+    .replace(/\\ldots\b|\\dots\b/g, '…')
+    .replace(/\\times\b/g, '×')
+    .replace(/\\cdot\b/g, '·')
+    .replace(/\\div\b/g, '÷')
+    .replace(/\\pm\b/g, '±')
+    .replace(/\\mp\b/g, '∓')
+    .replace(/\\neq\b|\\ne\b/g, '≠')
+    .replace(/\\leqslant\b|\\leq\b|\\le\b/g, '≤')
+    .replace(/\\geqslant\b|\\geq\b|\\ge\b/g, '≥')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\\equiv\b/g, '≡')
+    .replace(/\\infty\b/g, '∞')
+    .replace(/\\Delta\b/g, 'Δ')
+    .replace(/\\delta\b/g, 'δ')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\beta\b/g, 'β')
+    .replace(/\\gamma\b/g, 'γ')
+    .replace(/\\theta\b|\\vartheta\b/g, 'θ')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\Omega\b/g, 'Ω')
+    .replace(/\\omega\b/g, 'ω')
+    .replace(/\\measuredangle\b|\\angle\b/g, '∠')
+    .replace(/\\perp\b/g, '⊥')
+    .replace(/\\parallel\b/g, '∥')
+    .replace(/\\bigtriangleup\b|\\triangle\b/g, '△')
+    .replace(/\\therefore\b/g, '∴')
+    .replace(/\\because\b/g, '∵')
+    .replace(/\\notin\b/g, '∉')
+    .replace(/\\in\b/g, '∈')
+    .replace(/\\subseteq\b/g, '⊆')
+    .replace(/\\subset\b/g, '⊂')
+    .replace(/\\supseteq\b/g, '⊇')
+    .replace(/\\supset\b/g, '⊃')
+    .replace(/\\cup\b/g, '∪')
+    .replace(/\\cap\b/g, '∩')
+    .replace(/\\emptyset\b|\\varnothing\b/g, '∅')
+    .replace(/\\Longleftrightarrow\b|\\Leftrightarrow\b|\\iff\b/g, '⇔')
+    .replace(/\\Longrightarrow\b|\\Rightarrow\b|\\implies\b/g, '⇒')
+    .replace(/\\Longleftarrow\b|\\Leftarrow\b/g, '⇐')
+    .replace(/\\leftrightarrow\b/g, '↔')
+    .replace(/\\rightarrow\b|\\to\b/g, '→')
+    .replace(/\\leftarrow\b/g, '←')
+    .replace(/\\circ\b/g, '°')
+    .replace(/\\(sin|cos|tan|cot|log|ln|lg|lim|max|min|gcd|lcm|mod)\b/g, '$1');
+
+  // Số mũ & chỉ số dưới (hỗ trợ cả số mũ nhiều chữ số như 3^{2023}, 3^2023 -> 3²⁰²³)
+  text = text
+    .replace(/\^\{([^{}]+)\}/g, (_, g: string) => {
+      const clean = g.trim();
+      return mapAllChars(clean, SUPERSCRIPT_CHAR_MAP) ?? `^(${clean})`;
+    })
+    .replace(/\^\(([0-9a-zA-Z+-]+)\)/g, (_, g: string) => {
+      const clean = g.trim();
+      return mapAllChars(clean, SUPERSCRIPT_CHAR_MAP) ?? `^(${clean})`;
+    })
+    .replace(/\^([0-9]+)(?![a-zA-Z])/g, (_, g: string) => {
+      return mapAllChars(g, SUPERSCRIPT_CHAR_MAP) ?? `^${g}`;
+    })
+    .replace(/\^([nmkx])(?![0-9a-zA-Z])/g, (_, g: string) => {
+      return SUPERSCRIPT_CHAR_MAP[g] ?? `^${g}`;
+    })
+    .replace(/_\{([^{}]+)\}/g, (_, g: string) => {
+      const clean = g.trim();
+      return mapAllChars(clean, SUBSCRIPT_CHAR_MAP) ?? `_${clean}`;
+    })
+    .replace(/_([0-9]+)(?![a-zA-Z])/g, (_, g: string) => {
+      return mapAllChars(g, SUBSCRIPT_CHAR_MAP) ?? `_${g}`;
+    });
+
+  if (isMathBlock) {
+    text = text
+      .replace(/~/g, ' ')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  }
+
+  return text;
+}
+
+/**
+ * Chuẩn hóa toàn diện văn bản Toán học/Khoa học sau OCR hoặc LLM:
+ * - Xóa hoàn toàn dấu `$...$`, `$$...$$`, `\(...\)`, `\[...\]` và đổi `\frac{1}{2} + \frac{-3}{4}` -> `1/2 + (-3)/4`.
+ * - Xóa tag ảnh giả của OCR (`![car](image)`, `![car_half](image)`, `![car_legend](image)`) thành biểu tượng Unicode trực quan.
+ * - Định dạng lại bảng Markdown bị ép 1 dòng (`| Quý 1 | ... | | :--- | :--- |`) thành danh sách dòng gọn gàng dễ đọc.
+ */
+export function sanitizeMathAndMarkdownText(raw: string): string {
+  if (!raw) return '';
+  let text = String(raw)
+    .replace(/\0/g, '')
+    .replace(/\u200b/g, '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\r\n/g, '\n');
+
+  // 1. Dọn tag ảnh giả do OCR sinh ra (VD: ![car](image), ![car_half](image))
+  text = replaceFakeOcrImageTags(text);
+
+  // 2. Chuyển đổi các khối LaTeX có cặp dấu mở-đóng: $$...$$, \[...\], \(...\), $...$
+  text = text
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, inner: string) =>
+      convertLatexMathCore(inner, true),
+    )
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, inner: string) =>
+      convertLatexMathCore(inner, true),
+    )
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, inner: string) =>
+      convertLatexMathCore(inner, true),
+    )
+    .replace(/\$(?!\s)([^$\n]+?)(?<!\s)\$/g, (_, inner: string) =>
+      convertLatexMathCore(inner, true),
+    );
+
+  // 3. Xóa dấu $ lẻ do lỗi OCR khi đứng sát lệnh LaTeX hoặc ngay trước/sau biểu thức (VD: "Tổng $\frac{1}{2}")
+  text = text
+    .replace(/\\\[|\\\]|\\\(|\\\)/g, '')
+    .replace(/\$\$/g, '')
+    .replace(/\$(?=\\[a-zA-Z])/g, '')
+    .replace(/(?<=\})\$|\$(?=\s*[=+\-×÷/])/g, '');
+
+  // 4. Chuyển đổi phần lệnh LaTeX còn sót ngoài cặp $
+  text = convertLatexMathCore(text, false);
+
+  // 5. Định dạng lại bảng Markdown bị dính 1 dòng và bỏ dòng phân tách "| :--- | :--- |"
+  text = formatCollapsedOrMarkdownTables(text);
+
+  // 6. Chuẩn hóa khoảng trắng thừa mà vẫn giữ nguyên xuống dòng có chủ ý (các ý a), b), c), các dòng bảng)
+  return text
+    .split('\n')
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export interface SplitExamSectionsResult {
+  examText: string;
+  answerKeyText: string;
+  hasExplicitAnswerSection: boolean;
+  examPageNumbers: number[];
+  answerPageNumbers: number[];
+}
+
+const ANSWER_SECTION_HEADING_REGEX =
+  /^\s*(?:#{1,4}\s*)?(?:\*{1,2})?(?:(?:I|II|III|IV|V|[A-D]|\d+)[.)]\s*)?(?:HƯỚNG\s+DẪN\s+CHẤM(?:\s+VÀ\s+BIỂU\s+ĐIỂM|\s+BÀI\s+KIỂM\s+TRA|\s+ĐỀ\s+KIỂM\s+TRA|\s+CHI\s+TIẾT)?|ĐÁP\s+ÁN(?:\s+(?:VÀ|&|-)\s+(?:HƯỚNG\s+DẪN\s+CHẤM|BIỂU\s+ĐIỂM|LỜI\s+GIẢI(?:\s+THAM\s+KHẢO|\s+CHI\s+TIẾT)?|THANG\s+ĐIỂM)|\s+(?:CHI\s+TIẾT|THAM\s+KHẢO|ĐỀ\s+KIỂM\s+TRA|CHÍNH\s+THỨC))?|BẢNG\s+ĐÁP\s+ÁN(?:\s+TRẮC\s+NGHIỆM)?|BIỂU\s+ĐIỂM\s+(?:VÀ\s+)?(?:ĐÁP\s+ÁN|HƯỚNG\s+DẪN\s+CHẤM)|LỜI\s+GIẢI\s+(?:THAM\s+KHẢO|CHI\s+TIẾT))(?:\s*[:.\-*#]*.*)?$/i;
+
+const EXAM_END_MARKER_REGEX = /^\s*[-_=*—–]{2,}\s*HẾT\s*[-_=*—–]{2,}\s*$/i;
+
+function isAnswerSectionHeadingLine(line: string): boolean {
+  const trimmed = line
+    .replace(/\*\*/g, '')
+    .replace(/^#+\s*/, '')
+    .trim();
+  if (!trimmed || trimmed.length > 120) return false;
+  // Loại trừ các dòng dặn dò làm bài nằm ngay trong đề thi (VD: "Hãy viết câu trả lời/ đáp án vào bài làm...")
+  if (/^(?:hãy|viết|chọn|khoanh|làm|trình\s+bày|điền|nêu)\b/i.test(trimmed)) {
+    return false;
+  }
+  // Loại trừ câu trả lời đơn lẻ ngay dưới 1 câu hỏi (VD: "Đáp án: A" hoặc "Đáp án đúng: 12")
+  if (/^đáp\s+án(?:\s+đúng)?\s*[:.]\s*\S+/i.test(trimmed)) {
+    return false;
+  }
+  return ANSWER_SECTION_HEADING_REGEX.test(trimmed);
+}
+
+/**
+ * Tách rạch ròi PHẦN ĐỀ BÀI (bên trên: Trắc nghiệm + Tự luận) và PHẦN ĐÁP ÁN / HƯỚNG DẪN CHẤM (bên dưới)
+ * trong đề kiểm tra PDF chuẩn Việt Nam, tránh tuyệt đối việc AI đọc nhầm bảng đáp án thành câu hỏi thừa.
+ */
+export function splitExamAndAnswerSections(
+  pages: Array<{ pageNumber: number; text: string }>,
+): SplitExamSectionsResult {
+  const examParts: string[] = [];
+  const answerParts: string[] = [];
+  const examPageNumbers: number[] = [];
+  const answerPageNumbers: number[] = [];
+
+  let inAnswerSection = false;
+  let sawExamEndMarker = false;
+  let accumulatedExamChars = 0;
+
+  for (const page of pages) {
+    const pageText = String(page.text || '').trim();
+    if (!pageText) continue;
+
+    if (inAnswerSection) {
+      answerParts.push(`--- Trang ${page.pageNumber} ---\n${pageText}`);
+      answerPageNumbers.push(page.pageNumber);
+      continue;
+    }
+
+    // Nếu trang trước đã kết thúc bằng "--- HẾT ---" thì các trang tiếp theo trong đề Việt Nam là phần Đáp án / Hướng dẫn chấm
+    if (sawExamEndMarker && accumulatedExamChars >= 200) {
+      inAnswerSection = true;
+      answerParts.push(`--- Trang ${page.pageNumber} ---\n${pageText}`);
+      answerPageNumbers.push(page.pageNumber);
+      continue;
+    }
+
+    const lines = pageText.split('\n');
+    let splitLineIdx = -1;
+    let endMarkerLineIdx = -1;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (EXAM_END_MARKER_REGEX.test(line.trim())) {
+        endMarkerLineIdx = i;
+      }
+      if (
+        accumulatedExamChars + lines.slice(0, i).join('\n').length >= 180 &&
+        isAnswerSectionHeadingLine(line)
+      ) {
+        splitLineIdx = i;
+        break;
+      }
+    }
+
+    if (splitLineIdx >= 0) {
+      const before = lines.slice(0, splitLineIdx).join('\n').trim();
+      const after = lines.slice(splitLineIdx).join('\n').trim();
+      if (before) {
+        examParts.push(`--- Trang ${page.pageNumber} ---\n${before}`);
+        examPageNumbers.push(page.pageNumber);
+        accumulatedExamChars += before.length;
+      }
+      if (after) {
+        answerParts.push(`--- Trang ${page.pageNumber} ---\n${after}`);
+        answerPageNumbers.push(page.pageNumber);
+      }
+      inAnswerSection = true;
+      continue;
+    }
+
+    // Trường hợp dòng "--- HẾT ---" nằm giữa trang và phía dưới cùng trang đó là nội dung đáp án
+    if (endMarkerLineIdx >= 0) {
+      const beforeEnd = lines
+        .slice(0, endMarkerLineIdx + 1)
+        .join('\n')
+        .trim();
+      const afterEnd = lines
+        .slice(endMarkerLineIdx + 1)
+        .join('\n')
+        .trim();
+      if (beforeEnd) {
+        examParts.push(`--- Trang ${page.pageNumber} ---\n${beforeEnd}`);
+        examPageNumbers.push(page.pageNumber);
+        accumulatedExamChars += beforeEnd.length;
+      }
+      sawExamEndMarker = true;
+      if (afterEnd.length >= 60) {
+        inAnswerSection = true;
+        answerParts.push(`--- Trang ${page.pageNumber} ---\n${afterEnd}`);
+        answerPageNumbers.push(page.pageNumber);
+      }
+      continue;
+    }
+
+    examParts.push(`--- Trang ${page.pageNumber} ---\n${pageText}`);
+    examPageNumbers.push(page.pageNumber);
+    accumulatedExamChars += pageText.length;
+  }
+
+  const examText = examParts.join('\n\n').trim();
+  const answerKeyText = answerParts.join('\n\n').trim();
+
+  // An toàn: nếu toàn bộ đề vô tình bị xếp sang answerKeyText -> giữ lại nguyên đề làm examText
+  if (!examText && answerKeyText) {
+    return {
+      examText: answerKeyText,
+      answerKeyText: '',
+      hasExplicitAnswerSection: false,
+      examPageNumbers: answerPageNumbers,
+      answerPageNumbers: [],
+    };
+  }
+
+  return {
+    examText,
+    answerKeyText,
+    hasExplicitAnswerSection: Boolean(answerKeyText),
+    examPageNumbers,
+    answerPageNumbers,
+  };
+}
+
 /**
  * Loại bỏ các dòng đánh số trang giả do pdf-parse v2 tự chèn (VD: "-- 1 of 6 --", "-- 2 of 6 --")
  * và kiểm tra xem văn bản có thực sự chứa nội dung chữ đọc được hay chỉ là trang ảnh scan trống.
@@ -169,8 +746,11 @@ async function ocrPdfPagesWithGroqVision(
   }) => {
     try {
       const prompt = [
-        `Hãy đọc CHÍNH XÁC toàn bộ nội dung chữ, câu hỏi (Câu 1, Câu 2, Bài 1...), các đáp án A/B/C/D, bảng đáp án và lời giải có trong hình ảnh trang ${item.pageNumber} của tài liệu "${fileName}".`,
-        `Dùng ký hiệu toán học Unicode rõ ràng (², ³, ⁴, ⁵, ₁, ₂, √, ×, ·, ≥, ≤, ≠, ⇒, ℤ, ℕ), KHÔNG dùng LaTeX phức tạp.`,
+        `Hãy đọc CHÍNH XÁC toàn bộ nội dung chữ, tiêu đề phần (PHẦN I: TRẮC NGHIỆM, PHẦN II: ĐÚNG/SAI, PHẦN III: TRẢ LỜI NGẮN, B. TỰ LUẬN, HƯỚNG DẪN CHẤM / ĐÁP ÁN...), câu hỏi (Câu 1, Câu 2, Bài 1...), các đáp án A/B/C/D, bảng đáp án và lời giải có trong hình ảnh trang ${item.pageNumber} của tài liệu "${fileName}".`,
+        `QUY TẮC ĐỊNH DẠNG BẮT BUỘC:`,
+        `1. TUYỆT ĐỐI KHÔNG dùng dấu $ hay $$ hay mã LaTeX (như \\frac, \\dfrac, \\sqrt, \\cdot, \\times). Mọi phân số viết dạng a/b (VD: 1/2 + (-3)/4), số mũ viết Unicode (², ³, ⁴, ⁵, ²⁰²³), ký hiệu toán viết Unicode (√, ×, ·, ÷, ≥, ≤, ≠, ⇒, ⇔, ∠, °, ℤ, ℕ).`,
+        `2. TUYỆT ĐỐI KHÔNG tạo thẻ ảnh giả Markdown như ![car](image) hay bảng ký tự | :--- | :--- |. Nếu trang có biểu đồ tranh hoặc bảng thống kê, hãy mô tả trực tiếp bằng văn bản từng dòng rõ ràng (VD: "Quý 1: 3 biểu tượng ô tô; Quý 2: 4 biểu tượng ô tô; Quy ước: 1 biểu tượng ô tô = 10 chiếc xe, nửa biểu tượng = 5 chiếc xe").`,
+        `3. Giữ nguyên dấu phân cách "--- HẾT ---" và tiêu đề "HƯỚNG DẪN CHẤM" / "ĐÁP ÁN" nếu có trên trang.`,
         `Chỉ trả về nguyên văn nội dung đọc được trên trang này, không thêm lời bình luận thừa.`,
       ].join('\n');
 
@@ -189,9 +769,11 @@ async function ocrPdfPagesWithGroqVision(
         ),
       ]);
 
-      const text = stripReasoningBlocks(
-        typeof resp.content === 'string' ? resp.content : '',
-      ).trim();
+      const text = sanitizeMathAndMarkdownText(
+        stripReasoningBlocks(
+          typeof resp.content === 'string' ? resp.content : '',
+        ).trim(),
+      );
       if (hasMeaningfulPdfText(text)) {
         results.push({ pageNumber: item.pageNumber, text });
       }
@@ -247,7 +829,7 @@ export async function extractPdfPagesWithOcrFallback(
   const validGeminiPages = geminiPages
     .map((p) => ({
       pageNumber: p.pageNumber,
-      text: cleanPdfExtractedText(p.text),
+      text: sanitizeMathAndMarkdownText(cleanPdfExtractedText(p.text)),
     }))
     .filter((p) => hasMeaningfulPdfText(p.text));
 

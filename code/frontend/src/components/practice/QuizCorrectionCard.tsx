@@ -115,7 +115,7 @@ export function QuizCorrectionCard({
                     <span className="mt-0.5 w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold flex items-center justify-center flex-shrink-0">
                       {idx + 1}
                     </span>
-                    <span className="flex-1">{step}</span>
+                    <span className="flex-1 whitespace-pre-line">{step}</span>
                   </li>
                 ))}
               </ol>

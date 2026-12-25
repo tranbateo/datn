@@ -163,6 +163,9 @@ export const teacherService = {
     suggestedTitle?: string;
     totalPages?: number;
     usedOcr?: boolean;
+    hasExplicitAnswerSection?: boolean;
+    examPageCount?: number;
+    answerPageCount?: number;
     extractedCount?: number;
     answeredFromPdfCount?: number;
     solvedByAiCount?: number;
@@ -198,6 +201,9 @@ export const teacherService = {
       suggestedTitle: string;
       totalPages: number;
       usedOcr: boolean;
+      hasExplicitAnswerSection?: boolean;
+      examPageCount?: number;
+      answerPageCount?: number;
       extractedCount: number;
       answeredFromPdfCount: number;
       solvedByAiCount: number;

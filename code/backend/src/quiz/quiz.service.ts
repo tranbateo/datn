@@ -25,7 +25,11 @@ import {
   isSelfHostedAiEnabled,
   stripReasoningBlocks,
 } from '../common/ai-provider.adapter';
-import { extractPdfPagesWithOcrFallback } from '../common/pdf-ocr.util';
+import {
+  extractPdfPagesWithOcrFallback,
+  sanitizeMathAndMarkdownText,
+  splitExamAndAnswerSections,
+} from '../common/pdf-ocr.util';
 import {
   buildQuestionCanonicalKey,
   buildRandomizedFullExamQuestions,
@@ -111,8 +115,12 @@ export class QuizService {
 
   private sanitizeQuizForStudent(quiz: any, user?: UserContext) {
     const mapQuestionMeta = (q: any, hideAnswer: boolean) => {
-      const parsedOpts = this.parseOptionsArray(q.options);
-      const cleanedContent = cleanStackedQuestionTags(String(q.content || ''));
+      const parsedOpts = this.parseOptionsArray(q.options).map((o) =>
+        sanitizeMathAndMarkdownText(o),
+      );
+      const cleanedContent = sanitizeMathAndMarkdownText(
+        cleanStackedQuestionTags(String(q.content || '')),
+      );
       const isEssay =
         parsedOpts.length === 0 || cleanedContent.includes('[Tự luận');
       const difficulty = this.detectDifficultyFromContent(cleanedContent);
@@ -132,6 +140,12 @@ export class QuizService {
         ...q,
         content: cleanedContent,
         options: parsedOpts,
+        correctOption: sanitizeMathAndMarkdownText(
+          String(q.correctOption || ''),
+        ),
+        explanation: q.explanation
+          ? sanitizeMathAndMarkdownText(String(q.explanation))
+          : q.explanation,
         questionType: isEssay ? 'ESSAY' : 'MULTIPLE_CHOICE',
         difficulty,
       };
@@ -843,9 +857,13 @@ export class QuizService {
     }> = [];
 
     for (const q of params.questions || []) {
-      const cleanContent = String(q.content || '').trim();
+      const cleanContent = sanitizeMathAndMarkdownText(
+        String(q.content || '').trim(),
+      );
       const cleanOptions = Array.isArray(q.options)
-        ? q.options.map((o) => String(o || '').trim()).filter(Boolean)
+        ? q.options
+            .map((o) => sanitizeMathAndMarkdownText(String(o || '').trim()))
+            .filter(Boolean)
         : [];
       const isMultipleChoice = cleanOptions.length >= 2;
 
@@ -853,9 +871,11 @@ export class QuizService {
         q.correctOption !== undefined &&
         q.correctOption !== null &&
         String(q.correctOption).trim() !== ''
-          ? String(q.correctOption).trim()
+          ? sanitizeMathAndMarkdownText(String(q.correctOption).trim())
           : '';
-      const providedExplanation = String(q.explanation || '').trim();
+      const providedExplanation = sanitizeMathAndMarkdownText(
+        String(q.explanation || '').trim(),
+      );
 
       // Always resolve index -> actual option text if teacher passed numeric index
       let resolvedProvided = providedAnswer;
@@ -870,21 +890,23 @@ export class QuizService {
         const prompt = isMultipleChoice
           ? [
               `Bạn là giáo viên giỏi môn ${subjectLabel} (${gradeLabel}) chương trình GDPT 2018 Việt Nam.`,
-              `Hãy giải câu hỏi trắc nghiệm sau, xác định CHÍNH XÁC phương án đúng và viết lời giải ngắn gọn, rõ ràng bằng tiếng Việt:`,
+              `Hãy giải câu hỏi trắc nghiệm sau, xác định CHÍNH XÁC phương án đúng và viết lời giải chi tiết từng bước (Công thức -> Bước 1 -> Bước 2 -> Kết luận) bằng tiếng Việt.`,
+              `TUYỆT ĐỐI KHÔNG dùng dấu $ hay mã LaTeX (\\frac, \\sqrt, \\cdot). Dùng ký hiệu Unicode trực quan (1/2, (-3)/4, ², ³, √, ×, ·, ≥, ≤, ⇒, ∠, °).`,
               `Câu hỏi: ${cleanContent}`,
               `Các phương án:`,
               ...cleanOptions.map(
                 (opt, i) => `${String.fromCharCode(65 + i)}. ${opt}`,
               ),
               `CHỈ trả về JSON hợp lệ theo định dạng sau (không kèm markdown thừa):`,
-              `{"correctIndex": 0, "explanation": "Lời giải chi tiết từng bước bằng tiếng Việt"}`,
+              `{"correctIndex": 0, "explanation": "Công thức: ... Bước 1: ... Bước 2: ..."}`,
             ].join('\n')
           : [
               `Bạn là giáo viên giỏi môn ${subjectLabel} (${gradeLabel}) chương trình GDPT 2018 Việt Nam.`,
-              `Hãy giải câu hỏi tự luận sau và cung cấp đáp án chuẩn kèm hướng dẫn từng bước bằng tiếng Việt:`,
+              `Hãy giải câu hỏi tự luận sau và cung cấp đáp án chuẩn kèm hướng dẫn từng bước bằng tiếng Việt.`,
+              `TUYỆT ĐỐI KHÔNG dùng dấu $ hay mã LaTeX (\\frac, \\sqrt, \\cdot). Dùng ký hiệu Unicode trực quan (1/2, (-3)/4, ², ³, √, ×, ·, ≥, ≤, ⇒, ∠, °).`,
               `Câu hỏi: ${cleanContent}`,
               `CHỈ trả về JSON hợp lệ theo định dạng sau (không kèm markdown thừa):`,
-              `{"correctAnswer": "Đáp án chuẩn ngắn gọn", "explanation": "Hướng dẫn giải chi tiết từng bước để AI đối chiếu chấm bài và sửa lỗi cho học sinh"}`,
+              `{"correctAnswer": "Đáp án chuẩn ngắn gọn", "explanation": "Hướng dẫn giải chi tiết từng bước (Bước 1..., Bước 2...) để AI đối chiếu chấm bài và sửa lỗi cho học sinh"}`,
             ].join('\n');
 
         const aiResp = await Promise.race([
@@ -892,7 +914,7 @@ export class QuizService {
             {
               role: 'system',
               content:
-                'Bạn là trợ lý giáo viên chấm bài và giải đề chính xác. Luôn trả về đúng một đối tượng JSON hợp lệ bằng tiếng Việt, không lẫn ký tự tiếng Trung.',
+                'Bạn là trợ lý giáo viên chấm bài và giải đề chính xác. Luôn trả về đúng một đối tượng JSON hợp lệ bằng tiếng Việt, dùng ký hiệu Unicode (không dùng dấu $ hay LaTeX).',
             },
             { role: 'user', content: prompt },
           ]),
@@ -914,14 +936,16 @@ export class QuizService {
           const parsed = JSON.parse(jsonMatch[0]);
           if (isMultipleChoice) {
             const idx = Number(parsed.correctIndex);
-            const aiCorrect =
+            const aiCorrect = sanitizeMathAndMarkdownText(
               Number.isInteger(idx) && idx >= 0 && idx < cleanOptions.length
                 ? cleanOptions[idx]
-                : resolvedProvided || cleanOptions[0];
-            const aiExplanation =
+                : resolvedProvided || cleanOptions[0],
+            );
+            const aiExplanation = sanitizeMathAndMarkdownText(
               String(parsed.explanation || '').trim() ||
-              providedExplanation ||
-              `Đáp án đúng là: ${aiCorrect}.`;
+                providedExplanation ||
+                `Đáp án đúng là: ${aiCorrect}.`,
+            );
             results.push({
               content: cleanContent,
               options: cleanOptions,
@@ -931,14 +955,16 @@ export class QuizService {
             });
             continue;
           } else {
-            const aiCorrect =
+            const aiCorrect = sanitizeMathAndMarkdownText(
               String(parsed.correctAnswer || '').trim() ||
-              resolvedProvided ||
-              'Đáp án do AI đánh giá theo lời giải chuẩn';
-            const aiExplanation =
+                resolvedProvided ||
+                'Đáp án do AI đánh giá theo lời giải chuẩn',
+            );
+            const aiExplanation = sanitizeMathAndMarkdownText(
               String(parsed.explanation || '').trim() ||
-              providedExplanation ||
-              aiCorrect;
+                providedExplanation ||
+                aiCorrect,
+            );
             results.push({
               content: cleanContent,
               options: [],
@@ -988,6 +1014,9 @@ export class QuizService {
     suggestedTitle: string;
     totalPages: number;
     usedOcr: boolean;
+    hasExplicitAnswerSection: boolean;
+    examPageCount: number;
+    answerPageCount: number;
     extractedCount: number;
     answeredFromPdfCount: number;
     solvedByAiCount: number;
@@ -1019,7 +1048,12 @@ export class QuizService {
       80,
     );
 
-    const fullText = pages
+    const sanitizedPages = pages.map((p) => ({
+      pageNumber: p.pageNumber,
+      text: sanitizeMathAndMarkdownText(p.text),
+    }));
+
+    const fullText = sanitizedPages
       .map((p) => `--- Trang ${p.pageNumber} ---\n${p.text}`)
       .join('\n\n')
       .trim();
@@ -1030,45 +1064,69 @@ export class QuizService {
       );
     }
 
+    // 2. Tách rạch ròi PHẦN ĐỀ BÀI (bên trên: Trắc nghiệm + Tự luận) và PHẦN ĐÁP ÁN / HƯỚNG DẪN CHẤM (bên dưới)
+    const {
+      examText,
+      answerKeyText,
+      hasExplicitAnswerSection,
+      examPageNumbers,
+      answerPageNumbers,
+    } = splitExamAndAnswerSections(sanitizedPages);
+
+    const examPageDesc =
+      examPageNumbers.length > 0
+        ? `trang ${examPageNumbers[0]}${examPageNumbers.length > 1 ? `-${examPageNumbers[examPageNumbers.length - 1]}` : ''}`
+        : `${sanitizedPages.length} trang`;
+    const answerPageDesc =
+      answerPageNumbers.length > 0
+        ? `trang ${answerPageNumbers[0]}${answerPageNumbers.length > 1 ? `-${answerPageNumbers[answerPageNumbers.length - 1]}` : ''}`
+        : '';
+
     report(
-      usedOcr
-        ? `Đã OCR xong ${pages.length}/${totalPages} trang PDF scan! AI đang tách câu hỏi & đối chiếu đáp án...`
-        : `Đã đọc xong ${pages.length} trang PDF! AI đang tách câu hỏi & đối chiếu đáp án...`,
-      55,
+      hasExplicitAnswerSection
+        ? `Đã tách riêng phần Đề bài (${examPageDesc}) và phần Đáp án/Hướng dẫn chấm (${answerPageDesc})! AI đang trích xuất câu hỏi & đối chiếu đáp án...`
+        : usedOcr
+          ? `Đã OCR xong ${sanitizedPages.length}/${totalPages} trang PDF scan! AI đang tách câu hỏi & giải đáp án...`
+          : `Đã đọc xong ${sanitizedPages.length} trang PDF! AI đang tách câu hỏi & giải đáp án...`,
+      50,
     );
 
-    // 2. Chia đoạn thông minh theo năng lực mô hình (Groq/Gemini: 14.000 ký tự = 1 request duy nhất; Qwen3-8B: 4.800 ký tự để JSON luôn gọn & chính xác)
+    // 3. CHỈ chia đoạn trên PHẦN ĐỀ BÀI (examText) — tuyệt đối không đưa phần Đáp án vào làm nguồn tạo câu hỏi mới
     const isLocal8B = isSelfHostedAiEnabled();
     const segments: string[] = [];
-    const maxSegmentChars = isLocal8B ? 4800 : 14500;
+    const maxSegmentChars = isLocal8B ? 4500 : 12000;
     const maxSegments = isLocal8B ? 6 : 4;
-    if (fullText.length <= maxSegmentChars) {
-      segments.push(fullText);
+    if (examText.length <= maxSegmentChars) {
+      segments.push(examText);
     } else {
       let cursor = 0;
-      while (cursor < fullText.length && segments.length < maxSegments) {
-        let end = Math.min(fullText.length, cursor + maxSegmentChars);
-        if (end < fullText.length) {
-          const searchWindow = fullText.slice(
-            Math.max(cursor + 1800, end - 1400),
+      while (cursor < examText.length && segments.length < maxSegments) {
+        let end = Math.min(examText.length, cursor + maxSegmentChars);
+        if (end < examText.length) {
+          const searchWindow = examText.slice(
+            Math.max(cursor + 1500, end - 1400),
             end,
           );
           const breakMatch = searchWindow.match(
-            /\n(?=(?:Câu|Bài|Question|PHẦN)\s+\d+)/gi,
+            /\n(?=(?:Câu|Bài|Question|PHẦN|B\.\s*TỰ\s*LUẬN)\s*\d*)/gi,
           );
           if (breakMatch && breakMatch.length > 0) {
             const lastMarkerIdx = searchWindow.lastIndexOf(
               breakMatch[breakMatch.length - 1],
             );
             if (lastMarkerIdx > 0) {
-              end = Math.max(cursor + 1800, end - 1400) + lastMarkerIdx;
+              end = Math.max(cursor + 1500, end - 1400) + lastMarkerIdx;
             }
           }
         }
-        segments.push(fullText.slice(cursor, end).trim());
+        segments.push(examText.slice(cursor, end).trim());
         cursor = end;
       }
     }
+
+    const answerReferenceSnippet = answerKeyText
+      ? answerKeyText.slice(0, isLocal8B ? 3200 : 8500)
+      : '';
 
     type ExtractedPdfQuestion = {
       content: string;
@@ -1081,7 +1139,7 @@ export class QuizService {
     };
 
     const resolveLetterOption = (rawAns: string, options: string[]): string => {
-      const clean = rawAns.trim();
+      const clean = sanitizeMathAndMarkdownText(rawAns).trim();
       if (!clean || options.length === 0) return clean;
       const exact = options.find(
         (o) => o.trim().toLowerCase() === clean.toLowerCase(),
@@ -1099,29 +1157,63 @@ export class QuizService {
       return clean;
     };
 
+    const isThinOrMissingExplanation = (exp: string): boolean => {
+      const clean = exp.trim();
+      if (!clean || clean.length < 35) return true;
+      if (
+        /^(?:đáp\s*án|chọn|theo\s+(?:bảng\s+)?đáp\s*án|kết\s+quả)(?:\s+đúng)?(?:\s+là)?\s*[:.]?\s*[A-D0-9\s.,/-]{0,18}\.?$/i.test(
+          clean,
+        )
+      ) {
+        return true;
+      }
+      return false;
+    };
+
     const extractedQuestions: ExtractedPdfQuestion[] = [];
     const seenKeys = new Set<string>();
 
     const parseSegmentWithLlm = async (segmentText: string) => {
+      const answerSectionBlock = answerReferenceSnippet
+        ? [
+            `<PHAN_DAP_AN_VA_HUONG_DAN_CHAM>`,
+            answerReferenceSnippet,
+            `</PHAN_DAP_AN_VA_HUONG_DAN_CHAM>`,
+          ].join('\n')
+        : `<PHAN_DAP_AN_VA_HUONG_DAN_CHAM>(File PDF này không có mục Đáp án tách riêng ở cuối; kiểm tra xem đáp án có in ngay trong đề hay không, nếu chưa có thì AI tự giải chi tiết.)</PHAN_DAP_AN_VA_HUONG_DAN_CHAM>`;
+
       const prompt = [
-        `Bạn là chuyên gia số hóa đề thi và giáo viên giỏi môn ${subjectLabel} (${gradeLabel}) Việt Nam.`,
-        `Hãy đọc toàn bộ văn bản trích từ file PDF đề thi dưới đây và trích xuất ĐẦY ĐỦ các câu hỏi (cả Trắc nghiệm 4 đáp án và Tự luận).`,
-        `Quy tắc BẮT BUỘC:`,
-        `1. Giữ nguyên nội dung câu hỏi và công thức bằng ký hiệu toán học Unicode trực quan (², ³, ₁, ₂, √, ×, ·, ≥, ≤, ⇒), KHÔNG dùng LaTeX phức tạp.`,
-        `2. Với câu Trắc nghiệm: tách sạch 4 phương án vào mảng "options" (bỏ tiền tố "A.", "B.", "C.", "D." thừa ở đầu mỗi phương án). Đặt "questionType": "MULTIPLE_CHOICE".`,
-        `3. Với câu Tự luận / điền khuyết (không có A/B/C/D): để "options": [] và "questionType": "ESSAY".`,
-        `4. Kiểm tra xem trong văn bản PDF có sẵn đáp án hoặc lời giải cho câu hỏi đó không (có thể nằm ngay dưới câu hỏi hoặc ở bảng Đáp án cuối đề):`,
-        `   - Nếu CÓ sẵn đáp án trong PDF: đặt "hasAnswerInPdf": true, ghi chính xác phương án đúng (nội dung đầy đủ của phương án) vào "correctOption" và lời giải vào "explanation".`,
-        autoSolveMissing
-          ? `   - Nếu CHƯA có đáp án hoặc lời giải trong PDF: đặt "hasAnswerInPdf": false, BẮT BUỘC tự giải chính xác để điền "correctOption" (nội dung đúng của phương án hoặc kết quả chuẩn) và viết "explanation" chi tiết từng bước (Bước 1, Bước 2, công thức áp dụng...) để hướng dẫn học sinh sửa bài khi làm sai.`
-          : `   - Nếu CHƯA có đáp án trong PDF: đặt "hasAnswerInPdf": false, để "correctOption": "" và "explanation": "".`,
-        `5. CHỈ trả về một MẢNG JSON hợp lệ (không thêm văn bản giải thích bên ngoài):`,
-        `[{"content": "...", "questionType": "MULTIPLE_CHOICE", "options": ["...", "...", "...", "..."], "correctOption": "...", "explanation": "...", "hasAnswerInPdf": false}]`,
+        `Bạn là chuyên gia số hóa đề kiểm tra và giáo viên giỏi môn ${subjectLabel} (${gradeLabel}) chương trình GDPT 2018 Việt Nam.`,
+        `Hệ thống đã tách riêng nội dung file PDF "${params.fileName}" thành 2 khối rõ ràng: <PHAN_DE_BAI> (câu hỏi thi) và <PHAN_DAP_AN_VA_HUONG_DAN_CHAM> (bảng đáp án / biểu điểm chấm ở cuối đề).`,
         ``,
-        `Nội dung trích từ file PDF (${params.fileName}):`,
-        `"""`,
+        `QUY TẮC BẮT BUỘC:`,
+        `1. CHỈ TRÍCH XUẤT CÂU HỎI TỪ <PHAN_DE_BAI>: Tuyệt đối KHÔNG tạo câu hỏi mới hay câu hỏi trùng lặp từ <PHAN_DAP_AN_VA_HUONG_DAN_CHAM>. Khối <PHAN_DAP_AN_VA_HUONG_DAN_CHAM> CHỈ dùng để tra cứu đáp án chuẩn & lời giải tương ứng cho từng câu/bài ở <PHAN_DE_BAI> (chú ý đôi khi đề ghi "Câu 6" ở cuối Tự luận còn bảng chấm ghi "Bài 4" — hãy đối chiếu đúng theo nội dung bài toán!).`,
+        `2. NHẬN DIỆN ĐẦY ĐỦ 4 DẠNG CÂU HỎI ĐỀ THI VIỆT NAM:`,
+        `   - Trắc nghiệm 4 lựa chọn (Phần I): "questionType": "MULTIPLE_CHOICE", tách sạch 4 phương án vào mảng "options" (bỏ tiền tố "A.", "B.", "C.", "D." ở đầu mỗi phương án).`,
+        `   - Trắc nghiệm Đúng/Sai (Phần II, có mệnh đề a, b, c, d): "questionType": "ESSAY", "options": [], giữ nguyên dữ kiện bảng và các ý a), b), c), d) cách nhau bằng xuống dòng \\n; ghi rõ kết quả Đúng/Sai vào "correctOption" (VD: "a) Sai; b) Sai; c) Đúng; d) Đúng").`,
+        `   - Trả lời ngắn (Phần III): "questionType": "ESSAY", "options": [], ghi đáp số chuẩn ngắn gọn vào "correctOption".`,
+        `   - Tự luận (B. TỰ LUẬN: Bài 1, Bài 2, Bài 3, Câu 6...): "questionType": "ESSAY", "options": [], giữ nguyên đầy đủ các ý nhỏ a), b), c), d) bằng xuống dòng \\n trong "content"; ghi kết quả tóm tắt vào "correctOption" và lời giải đầy đủ từng ý vào "explanation".`,
+        `3. GHÉP ĐÁP ÁN CHUẨN TỪ PDF & BẮT BUỘC GIẢI CHI TIẾT ĐỂ SỬA LỖI HỌC SINH:`,
+        `   - Nếu câu hỏi có đáp án trong <PHAN_DAP_AN_VA_HUONG_DAN_CHAM> hoặc in ngay trong đề: đặt "hasAnswerInPdf": true và BẮT BUỘC lấy đúng đáp án chuẩn từ PDF vào "correctOption" (với Trắc nghiệm, đổi chữ cái A/B/C/D sang NỘI DUNG đầy đủ của phương án đúng!).`,
+        `   - Nếu PDF đã có sẵn lời giải chi tiết (như phần Tự luận) thì trình bày lại sạch đẹp từng bước vào "explanation".`,
+        autoSolveMissing
+          ? `   - QUAN TRỌNG: Nếu PDF chỉ có bảng chữ cái đáp án (VD: 1-A, 2-C, 3-A...) mà KHÔNG có lời giải chi tiết, hãy GIỮ NGUYÊN đáp án chuẩn từ PDF ở "correctOption" VÀ TỰ VIẾT lời giải chi tiết từng bước (Công thức -> Bước 1 -> Bước 2 -> Kết luận) vào "explanation" để khi học sinh làm sai AI giải thích cặn kẽ được!`
+          : `   - Nếu PDF không có lời giải chi tiết, giữ trống "explanation".`,
+        autoSolveMissing
+          ? `   - Nếu câu hỏi HOÀN TOÀN CHƯA có đáp án trong PDF: đặt "hasAnswerInPdf": false, BẮT BUỘC AI tự giải chính xác để điền "correctOption" và "explanation" chi tiết từng bước.`
+          : `   - Nếu câu hỏi chưa có đáp án trong PDF: đặt "hasAnswerInPdf": false, để trống "correctOption" và "explanation".`,
+        `4. TUYỆT ĐỐI CẤM LATEX ($) & THẺ ẢNH GIẢ:`,
+        `   - TUYỆT ĐỐI KHÔNG dùng dấu $, $$, \\frac, \\dfrac, \\sqrt, \\cdot, \\times, ![...](image), hay dòng bảng | :--- | :--- |.`,
+        `   - Mọi công thức viết bằng ký hiệu Unicode trực quan: phân số viết 1/2, (-3)/4; lũy thừa viết 3², 3²⁰²³; nhân viết × hoặc ·; chia viết ÷; căn viết √; độ viết °; góc viết ∠ABC; suy ra ⇒; tương đương ⇔; tập số ℕ, ℤ, ℚ.`,
+        `   - Với bảng thống kê / biểu đồ tranh, trình bày dữ kiện thành các dòng gạch đầu dòng gọn gàng bằng \\n (VD: "• Quý 1: 🚗 🚗 🚗\\n• Quý 2: 🚗 🚗 🚗 🚗").`,
+        `5. CHỈ trả về duy nhất một MẢNG JSON hợp lệ (không thêm văn bản giải thích bên ngoài):`,
+        `[{"content": "...", "questionType": "MULTIPLE_CHOICE", "options": ["...", "...", "...", "..."], "correctOption": "...", "explanation": "Công thức: ... Bước 1: ... Bước 2: ...", "hasAnswerInPdf": true}]`,
+        ``,
+        `<PHAN_DE_BAI>`,
         segmentText,
-        `"""`,
+        `</PHAN_DE_BAI>`,
+        ``,
+        answerSectionBlock,
       ].join('\n');
 
       const response = await Promise.race([
@@ -1129,7 +1221,7 @@ export class QuizService {
           {
             role: 'system',
             content:
-              'Bạn là hệ thống trích xuất đề thi PDF và giải đáp án sư phạm chính xác cho giáo viên Việt Nam. Chỉ trả về một mảng JSON hợp lệ bằng tiếng Việt.',
+              'Bạn là hệ thống tách đề thi PDF (Trắc nghiệm + Tự luận), ghép đáp án chuẩn từ Hướng dẫn chấm và viết lời giải sư phạm chi tiết bằng Unicode (tuyệt đối không dùng dấu $ hay LaTeX). Chỉ trả về một mảng JSON hợp lệ bằng tiếng Việt.',
           },
           { role: 'user', content: prompt },
         ]),
@@ -1150,8 +1242,8 @@ export class QuizService {
 
       for (const item of parsed) {
         if (!item || typeof item !== 'object') continue;
-        const rawContent = cleanStackedQuestionTags(
-          String(item.content || '').trim(),
+        const rawContent = sanitizeMathAndMarkdownText(
+          cleanStackedQuestionTags(String(item.content || '').trim()),
         );
         if (!rawContent || rawContent.length < 4) continue;
         const key = buildQuestionCanonicalKey(rawContent);
@@ -1160,19 +1252,25 @@ export class QuizService {
         const cleanOptions: string[] = Array.isArray(item.options)
           ? item.options
               .map((o: unknown) =>
-                String(o || '')
-                  .replace(/^[A-Da-d][.):-]\s*/i, '')
-                  .trim(),
+                sanitizeMathAndMarkdownText(
+                  String(o || '')
+                    .replace(/^[A-Da-d][.):-]\s*/i, '')
+                    .trim(),
+                ),
               )
               .filter(Boolean)
           : [];
         const isMcq = cleanOptions.length >= 2;
         const hasAnswerInPdf = Boolean(item.hasAnswerInPdf);
-        const rawCorrect = String(item.correctOption || '').trim();
+        const rawCorrect = sanitizeMathAndMarkdownText(
+          String(item.correctOption || '').trim(),
+        );
         const resolvedCorrect = isMcq
           ? resolveLetterOption(rawCorrect, cleanOptions)
           : rawCorrect;
-        const explanation = String(item.explanation || '').trim();
+        const explanation = sanitizeMathAndMarkdownText(
+          String(item.explanation || '').trim(),
+        );
 
         if (key) seenKeys.add(key);
         extractedQuestions.push({
@@ -1195,17 +1293,39 @@ export class QuizService {
       }
     }
 
-    // 3. Fallback phân tách regex nếu AI chưa trích được câu hỏi nào từ đề PDF dạng chuẩn Việt Nam
+    // 4. Fallback phân tách regex CHỈ trên examText và đối chiếu bảng đáp án từ answerKeyText
     if (extractedQuestions.length === 0) {
       const answerMap = new Map<number, string>();
-      const answerTableMatches = fullText.matchAll(
+      const answerLookupSource = answerKeyText || fullText;
+      const answerTableMatches = answerLookupSource.matchAll(
         /\b(\d{1,2})\s*[.-:)]\s*([A-D])\b/g,
       );
       for (const m of answerTableMatches) {
         answerMap.set(Number(m[1]), m[2].toUpperCase());
       }
 
-      const blocks = fullText
+      // Hỗ trợ bảng đáp án 2 hàng kiểu đề Việt Nam: "Câu | 1 | 2 | 3 ..." / "Đáp án | A | C | A ..."
+      const rowLines = answerLookupSource
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      for (let i = 0; i < rowLines.length - 1; i++) {
+        if (
+          /^(?:•\s*)?câu\b/i.test(rowLines[i]) &&
+          /đáp\s*án/i.test(rowLines[i + 1])
+        ) {
+          const nums = (rowLines[i].match(/\b\d{1,2}\b/g) || []).map(Number);
+          const letters = (rowLines[i + 1].match(/\b[A-D]\b/g) || []).map(
+            (ch) => ch.toUpperCase(),
+          );
+          const pairLen = Math.min(nums.length, letters.length);
+          for (let j = 0; j < pairLen; j++) {
+            answerMap.set(nums[j], letters[j]);
+          }
+        }
+      }
+
+      const blocks = examText
         .split(/(?=(?:^|\n)\s*(?:Câu|Bài)\s+\d+\s*[.:)-])/gi)
         .map((b) => b.trim())
         .filter((b) => /^(?:Câu|Bài)\s+\d+/i.test(b));
@@ -1221,7 +1341,9 @@ export class QuizService {
           /(?:Lời giải|Hướng dẫn giải|Giải thích)\s*[:.]/i,
         );
         const mainBody = (explanationSplit[0] || '').trim();
-        const pdfExplanation = (explanationSplit[1] || '').trim();
+        const pdfExplanation = sanitizeMathAndMarkdownText(
+          (explanationSplit[1] || '').trim(),
+        );
 
         const inlineAnswerMatch = mainBody.match(
           /Đáp án\s*[:.]?\s*([A-D]|[^\n]+)/i,
@@ -1244,11 +1366,14 @@ export class QuizService {
             stem = bodyNoAns.slice(0, firstOptIdx).trim();
           }
           for (const om of optMatches.slice(0, 4)) {
-            const txt = om[2].replace(/\s+/g, ' ').trim();
+            const txt = sanitizeMathAndMarkdownText(
+              om[2].replace(/\s+/g, ' ').trim(),
+            );
             if (txt) options.push(txt);
           }
         }
 
+        stem = sanitizeMathAndMarkdownText(stem);
         if (!stem || stem.length < 4) continue;
         const key = buildQuestionCanonicalKey(stem);
         if (key && seenKeys.has(key)) continue;
@@ -1260,7 +1385,7 @@ export class QuizService {
         const isMcq = options.length >= 2;
         const resolvedCorrect = isMcq
           ? resolveLetterOption(rawAns, options)
-          : rawAns;
+          : sanitizeMathAndMarkdownText(rawAns);
         const hasAnswerInPdf = Boolean(resolvedCorrect);
 
         extractedQuestions.push({
@@ -1281,22 +1406,26 @@ export class QuizService {
       );
     }
 
-    // 4. Nếu bật autoSolveMissing và vẫn còn câu chưa có đáp án/lời giải -> giải theo lô (batch 5 câu/request) để nhanh gấp 4 lần trên cả Groq lẫn Qwen3-8B
+    // 5. Nếu bật autoSolveMissing và vẫn còn câu chưa có đáp án HOẶC mới chỉ có chữ cái đáp án (chưa có lời giải từng bước)
+    // -> AI tự giải bổ sung theo lô, đồng thời GIỮ NGUYÊN đáp án chuẩn từ PDF nếu đã có!
     if (autoSolveMissing) {
       const missingIndices: number[] = [];
       extractedQuestions.forEach((q, idx) => {
-        if (!q.correctOption.trim() || !q.explanation.trim()) {
+        if (
+          !q.correctOption.trim() ||
+          isThinOrMissingExplanation(q.explanation)
+        ) {
           missingIndices.push(idx);
         }
       });
 
       if (missingIndices.length > 0) {
         report(
-          `AI đang tự giải đáp án & viết lời giải chi tiết cho ${missingIndices.length} câu chưa có lời giải...`,
-          82,
+          `AI đang tự giải & bổ sung hướng dẫn giải chi tiết từng bước cho ${missingIndices.length} câu hỏi...`,
+          80,
         );
         const batchSize = isLocal8B ? 4 : 6;
-        const limitedMissing = missingIndices.slice(0, 18);
+        const limitedMissing = missingIndices.slice(0, 25);
 
         for (
           let bStart = 0;
@@ -1307,8 +1436,13 @@ export class QuizService {
           try {
             const batchPrompt = [
               `Bạn là giáo viên giỏi môn ${subjectLabel} (${gradeLabel}) Việt Nam.`,
-              `Hãy giải chính xác các câu hỏi sau đây và trả về MẢNG JSON hợp lệ đúng thứ tự (KHÔNG thêm văn bản ngoài JSON):`,
-              `[{"index": 0, "correctOption": "Nội dung đầy đủ đáp án đúng (hoặc kết quả chuẩn với tự luận)", "explanation": "Hướng dẫn giải chi tiết từng bước bằng ký hiệu Unicode"}]`,
+              `Hãy giải chi tiết các câu hỏi sau để sau này AI chấm bài và sửa lỗi cặn kẽ khi học sinh làm sai.`,
+              `QUY TẮC BẮT BUỘC:`,
+              `1. Nếu câu nào có dòng "[Đáp án chuẩn từ PDF đã khóa: ...]" thì BẮT BUỘC GIỮ NGUYÊN đúng đáp án đó vào "correctOption" và viết lời giải chi tiết từng bước (Công thức -> Bước 1 -> Bước 2 -> Kết luận) dẫn tới đúng đáp án đó.`,
+              `2. Nếu câu chưa có đáp án khóa, hãy tự giải chính xác cả "correctOption" và "explanation" từng bước.`,
+              `3. TUYỆT ĐỐI KHÔNG dùng dấu $ hay LaTeX (\\frac, \\sqrt, \\cdot). Dùng ký hiệu Unicode trực quan (1/2, (-3)/4, ², ³, √, ×, ·, ≥, ≤, ⇒, ∠, °).`,
+              `4. CHỈ trả về MẢNG JSON hợp lệ đúng thứ tự (KHÔNG thêm văn bản ngoài JSON):`,
+              `[{"index": 0, "correctOption": "Nội dung đầy đủ đáp án đúng (hoặc kết quả chuẩn với tự luận)", "explanation": "Công thức: ... Bước 1: ... Bước 2: ... Kết luận: ..."}]`,
               ``,
               ...chunkIndices.map((origIdx, localIdx) => {
                 const item = extractedQuestions[origIdx];
@@ -1319,8 +1453,11 @@ export class QuizService {
                           (o, oi) => `  ${String.fromCharCode(65 + oi)}. ${o}`,
                         )
                         .join('\n')
-                    : '  (Câu hỏi tự luận)';
-                return `[#${localIdx}] ${item.content}\n${optsStr}`;
+                    : '  (Câu hỏi tự luận / trả lời ngắn)';
+                const lockedLine = item.correctOption.trim()
+                  ? `\n  [Đáp án chuẩn từ PDF đã khóa: "${item.correctOption.trim()}"]`
+                  : '';
+                return `[#${localIdx}] ${item.content}\n${optsStr}${lockedLine}`;
               }),
             ].join('\n');
 
@@ -1329,7 +1466,7 @@ export class QuizService {
                 {
                   role: 'system',
                   content:
-                    'Bạn là trợ lý giáo viên giải đề chính xác. Chỉ trả về một mảng JSON hợp lệ bằng tiếng Việt.',
+                    'Bạn là trợ lý giáo viên giải đề chính xác bằng tiếng Việt, dùng ký hiệu toán học Unicode (tuyệt đối không dùng dấu $ hay LaTeX). Chỉ trả về một mảng JSON hợp lệ.',
                 },
                 { role: 'user', content: batchPrompt },
               ]),
@@ -1355,19 +1492,23 @@ export class QuizService {
                   parsedArr[localIdx];
                 if (!matched) return;
                 const target = extractedQuestions[origIdx];
-                const rawAns = String(
-                  matched.correctOption || matched.correctAnswer || '',
-                ).trim();
+                const rawAns = sanitizeMathAndMarkdownText(
+                  String(
+                    matched.correctOption || matched.correctAnswer || '',
+                  ).trim(),
+                );
                 const resolvedAns =
                   target.options.length > 0
                     ? resolveLetterOption(rawAns, target.options)
                     : rawAns;
-                const exp = String(matched.explanation || '').trim();
+                const exp = sanitizeMathAndMarkdownText(
+                  String(matched.explanation || '').trim(),
+                );
                 if (!target.correctOption.trim() && resolvedAns) {
                   target.correctOption = resolvedAns;
                   target.solvedByAi = true;
                 }
-                if (!target.explanation.trim() && exp) {
+                if (isThinOrMissingExplanation(target.explanation) && exp) {
                   target.explanation = exp;
                   if (!target.hasAnswerInPdf) target.solvedByAi = true;
                 }
@@ -1401,6 +1542,9 @@ export class QuizService {
         : `Đề kiểm tra ${subjectLabel} (${gradeLabel})`,
       totalPages,
       usedOcr,
+      hasExplicitAnswerSection,
+      examPageCount: examPageNumbers.length || sanitizedPages.length,
+      answerPageCount: answerPageNumbers.length,
       extractedCount: extractedQuestions.length,
       answeredFromPdfCount,
       solvedByAiCount,
@@ -1538,16 +1682,22 @@ export class QuizService {
 
       return {
         isCorrect: false,
-        errorAnalysis:
+        errorAnalysis: sanitizeMathAndMarkdownText(
           String(parsed.errorAnalysis || '').trim() ||
-          'Bài làm chưa chính xác so với yêu cầu đề bài.',
-        correction:
+            'Bài làm chưa chính xác so với yêu cầu đề bài.',
+        ),
+        correction: sanitizeMathAndMarkdownText(
           correctionSteps.length > 0
             ? correctionSteps.map((s, i) => `Bước ${i + 1}: ${s}`).join('\n')
             : rawCorrection,
-        formulas,
-        correctionSteps,
-        rememberTip,
+        ),
+        formulas: formulas.map((f) => sanitizeMathAndMarkdownText(f)),
+        correctionSteps: correctionSteps.map((s) =>
+          sanitizeMathAndMarkdownText(s),
+        ),
+        rememberTip: rememberTip
+          ? sanitizeMathAndMarkdownText(rememberTip)
+          : null,
       };
     } catch {
       return null;
@@ -1668,17 +1818,30 @@ export class QuizService {
       const userAnswerObj = (dto.answers || []).find(
         (a) => a.questionId === question.id,
       );
-      const rawUserAnswer =
+      const rawUserAnswerRaw =
         userAnswerObj?.textAnswer?.trim() ||
         userAnswerObj?.selectedOption?.trim() ||
         null;
-      const parsedOptions = this.parseOptionsArray(question.options);
-      const cleanedContent = cleanStackedQuestionTags(question.content);
+      const rawUserAnswer = rawUserAnswerRaw
+        ? sanitizeMathAndMarkdownText(rawUserAnswerRaw)
+        : null;
+      const parsedOptions = this.parseOptionsArray(question.options).map((o) =>
+        sanitizeMathAndMarkdownText(o),
+      );
+      const cleanedContent = sanitizeMathAndMarkdownText(
+        cleanStackedQuestionTags(question.content),
+      );
+      const sanitizedCorrectOption = sanitizeMathAndMarkdownText(
+        String(question.correctOption || ''),
+      );
+      const sanitizedExplanation = question.explanation
+        ? sanitizeMathAndMarkdownText(String(question.explanation))
+        : null;
       const evalResult = evaluateAndCorrectQuestion({
         questionContent: cleanedContent,
         options: parsedOptions,
-        correctOption: question.correctOption,
-        explanation: question.explanation,
+        correctOption: sanitizedCorrectOption,
+        explanation: sanitizedExplanation,
         userAnswer: rawUserAnswer,
         subjectName,
       });
@@ -1688,6 +1851,8 @@ export class QuizService {
         rawUserAnswer,
         parsedOptions,
         cleanedContent,
+        sanitizedCorrectOption,
+        sanitizedExplanation,
         evalResult,
       };
     });
@@ -1708,8 +1873,8 @@ export class QuizService {
           subjectName,
           grade: quiz.grade,
           questionContent: current.cleanedContent,
-          referenceAnswer: current.question.correctOption,
-          referenceExplanation: current.question.explanation,
+          referenceAnswer: current.sanitizedCorrectOption,
+          referenceExplanation: current.sanitizedExplanation,
           studentAnswer: current.rawUserAnswer!,
         });
         if (aiGrade) {
@@ -1736,8 +1901,15 @@ export class QuizService {
     }
 
     const questionResults = evaluatedList.map((item) => {
-      const { idx, question, rawUserAnswer, parsedOptions, cleanedContent } =
-        item;
+      const {
+        idx,
+        question,
+        rawUserAnswer,
+        parsedOptions,
+        cleanedContent,
+        sanitizedCorrectOption,
+        sanitizedExplanation,
+      } = item;
       const { evalResult } = item;
       if (evalResult.isCorrect) {
         rawCorrectCount++;
@@ -1751,7 +1923,7 @@ export class QuizService {
         difficulty: this.detectDifficultyFromContent(cleanedContent),
         options: parsedOptions,
         selectedOption: rawUserAnswer,
-        correctOption: question.correctOption,
+        correctOption: sanitizedCorrectOption,
         isCorrect: evalResult.isCorrect,
         // Câu nào đúng thì thôi (errorAnalysis & correction = null); câu nào sai thì chỉ rõ lỗi sai, công thức và các bước sửa chi tiết
         errorAnalysis: evalResult.isCorrect ? null : evalResult.errorAnalysis,
@@ -1759,7 +1931,7 @@ export class QuizService {
         formulas: evalResult.isCorrect ? [] : evalResult.formulas,
         correctionSteps: evalResult.isCorrect ? [] : evalResult.correctionSteps,
         rememberTip: evalResult.isCorrect ? null : evalResult.rememberTip,
-        explanation: evalResult.isCorrect ? null : question.explanation,
+        explanation: evalResult.isCorrect ? null : sanitizedExplanation,
       };
     });
 
@@ -2024,16 +2196,31 @@ export class QuizService {
     let rawCorrectCount = 0;
     const questionResults = (attempt.quiz?.questions || []).map((q, idx) => {
       const stored = rawStoredAnswers.find((a) => a.questionId === q.id);
-      const userAnswer = stored?.selectedOption ?? stored?.textAnswer ?? null;
-      const parsedOptions = this.parseOptionsArray(q.options);
-      const cleanedContent = cleanStackedQuestionTags(q.content);
+      const rawStoredUserAnswer =
+        stored?.selectedOption ?? stored?.textAnswer ?? null;
+      const userAnswer =
+        typeof rawStoredUserAnswer === 'string'
+          ? sanitizeMathAndMarkdownText(rawStoredUserAnswer)
+          : null;
+      const parsedOptions = this.parseOptionsArray(q.options).map((o) =>
+        sanitizeMathAndMarkdownText(o),
+      );
+      const cleanedContent = sanitizeMathAndMarkdownText(
+        cleanStackedQuestionTags(q.content),
+      );
+      const sanitizedCorrectOption = sanitizeMathAndMarkdownText(
+        String(q.correctOption || ''),
+      );
+      const sanitizedExplanation = q.explanation
+        ? sanitizeMathAndMarkdownText(String(q.explanation))
+        : null;
 
       const evalResult = evaluateAndCorrectQuestion({
         questionContent: cleanedContent,
         options: parsedOptions,
-        correctOption: q.correctOption,
-        explanation: q.explanation,
-        userAnswer: typeof userAnswer === 'string' ? userAnswer : null,
+        correctOption: sanitizedCorrectOption,
+        explanation: sanitizedExplanation,
+        userAnswer,
         subjectName,
       });
 
@@ -2047,7 +2234,9 @@ export class QuizService {
       // Tự động lọc và chữa lành công thức/mẹo bị nhận nhầm chéo môn ở các bài làm cũ (vd: "Quá khứ đơn" trên câu Toán Pythagore)
       const safeStoredFormulas = Array.isArray(stored?.formulas)
         ? stored.formulas
-            .map((f: unknown) => String(f || '').trim())
+            .map((f: unknown) =>
+              sanitizeMathAndMarkdownText(String(f || '').trim()),
+            )
             .filter(
               (f: string) =>
                 Boolean(f) &&
@@ -2065,7 +2254,7 @@ export class QuizService {
 
       const rawStoredTip: string =
         typeof stored?.rememberTip === 'string'
-          ? String(stored.rememberTip).trim()
+          ? sanitizeMathAndMarkdownText(String(stored.rememberTip).trim())
           : '';
       const resolvedRememberTip =
         rawStoredTip &&
@@ -2085,23 +2274,29 @@ export class QuizService {
         difficulty: this.detectDifficultyFromContent(cleanedContent),
         options: parsedOptions,
         selectedOption: userAnswer,
-        correctOption: q.correctOption,
+        correctOption: sanitizedCorrectOption,
         isCorrect,
         errorAnalysis: isCorrect
           ? null
-          : stored?.errorAnalysis || evalResult.errorAnalysis,
+          : sanitizeMathAndMarkdownText(
+              String(stored?.errorAnalysis || evalResult.errorAnalysis || ''),
+            ) || null,
         correction: isCorrect
           ? null
-          : stored?.correction || evalResult.correction,
+          : sanitizeMathAndMarkdownText(
+              String(stored?.correction || evalResult.correction || ''),
+            ) || null,
         formulas: isCorrect ? [] : resolvedFormulas,
         correctionSteps: isCorrect
           ? []
           : Array.isArray(stored?.correctionSteps) &&
               stored.correctionSteps.length > 0
-            ? stored.correctionSteps
+            ? stored.correctionSteps.map((s: unknown) =>
+                sanitizeMathAndMarkdownText(String(s || '')),
+              )
             : evalResult.correctionSteps,
         rememberTip: isCorrect ? null : resolvedRememberTip,
-        explanation: isCorrect ? null : q.explanation,
+        explanation: isCorrect ? null : sanitizedExplanation,
       };
     });
 

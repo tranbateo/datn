@@ -18,7 +18,7 @@ export class AuthController {
 
   @ApiOperation({ summary: 'Register a new user (Closed in School B2B)' })
   @Post('register')
-  async register(@Body() dto: RegisterDto) {
+  register(@Body() dto: RegisterDto) {
     return this.authService.sendEmailOtp(dto);
   }
 
@@ -26,7 +26,7 @@ export class AuthController {
     summary: 'Verify OTP and create user (Closed in School B2B)',
   })
   @Post('verify-otp')
-  async verifyOtp(@Body() dto: VerifyOtpDto) {
+  verifyOtp(@Body() dto: VerifyOtpDto) {
     return this.authService.verifyEmailOtp(dto);
   }
 
