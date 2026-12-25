@@ -66,6 +66,32 @@ export default function TeacherDocumentsPage() {
     loadDocuments();
   }, []);
 
+  // Tự động cập nhật danh sách khi có tài liệu đang tách trang / OCR / nhúng AI RAG ở nền
+  const hasProcessingDoc = useMemo(
+    () =>
+      documents.some(
+        (d) =>
+          d.status !== "ready" &&
+          d.status !== "unpublished" &&
+          d.rawStatus !== "ARCHIVED" &&
+          d.rawStatus !== "Failed",
+      ),
+    [documents],
+  );
+
+  useEffect(() => {
+    if (!hasProcessingDoc) return;
+    const timer = setInterval(() => {
+      void teacherService
+        .getDocuments()
+        .then((docsData) => {
+          if (Array.isArray(docsData)) setDocuments(docsData);
+        })
+        .catch(() => undefined);
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [hasProcessingDoc]);
+
   const filteredDocuments = useMemo(() => {
     return documents.filter((d) => {
       if (!searchTerm) return true;

@@ -152,24 +152,30 @@ export class DocumentsService {
     return extractSelectablePdfPages(buffer, MAX_PDF_PAGES);
   }
 
-  async processScannedDocumentInBackground(
+  async processDocumentInBackground(
     file: Express.Multer.File,
     courseId: string,
     documentId: string,
+    preExtracted?: {
+      pages: Array<{ pageNumber: number; text: string }>;
+      totalPages: number;
+    },
   ): Promise<void> {
     try {
+      await this.updateDocumentStatus(documentId, 'Processing');
       const result = await this.processAndIngestDocument(
         file,
         courseId,
         documentId,
+        preExtracted,
       );
       await this.updateDocumentStatus(documentId, 'Embedded');
       this.logger.log(
-        `Background OCR completed for "${file.originalname}" (${result.pages} pages, ${result.chunks} chunks).`,
+        `Background document ingest completed for "${file.originalname}" (${result.pages} pages, ${result.chunks} chunks).`,
       );
     } catch (err) {
       this.logger.error(
-        `Background OCR failed for document ${documentId}: ${
+        `Background document ingest failed for document ${documentId}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -177,6 +183,14 @@ export class DocumentsService {
         () => undefined,
       );
     }
+  }
+
+  async processScannedDocumentInBackground(
+    file: Express.Multer.File,
+    courseId: string,
+    documentId: string,
+  ): Promise<void> {
+    return this.processDocumentInBackground(file, courseId, documentId);
   }
 
   async processAndIngestDocument(
@@ -247,19 +261,23 @@ export class DocumentsService {
         );
       }
 
-      // Try generating 3072-dim embeddings only if non-self-hosted Gemini embeddings are configured
+      // Try generating 3072-dim embeddings with timeout guard (skip slow remote embedding on huge >120-chunk books so hybrid RAG stays instant)
       let embeddings: Array<number[] | null> = chunkRecords.map(() => null);
       if (
         chunkRecords.length > 0 &&
+        chunkRecords.length <= 120 &&
         !isSelfHostedAiEnabled() &&
         process.env.GEMINI_API_KEY &&
         !process.env.GEMINI_API_KEY.includes('placeholder')
       ) {
         try {
           const embedder = createEmbeddingsAdapter();
-          const vectors = await embedder.embedDocuments(
-            chunkRecords.map((c) => c.content),
-          );
+          const vectors = await Promise.race([
+            embedder.embedDocuments(chunkRecords.map((c) => c.content)),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('EMBED_TIMEOUT')), 20_000),
+            ),
+          ]);
           if (
             Array.isArray(vectors) &&
             vectors.length === chunkRecords.length &&
@@ -276,22 +294,42 @@ export class DocumentsService {
         }
       }
 
-      // Persist every extracted PDF chunk directly into PostgreSQL public.documents
-      for (let i = 0; i < chunkRecords.length; i++) {
-        const rec = chunkRecords[i];
-        const vec = embeddings[i];
-        if (vec && vec.length === EXPECTED_VECTOR_DIM) {
+      // Batch-insert extracted PDF chunks into PostgreSQL public.documents (25 rows/query -> ~20x faster on remote Supabase)
+      const INSERT_BATCH_SIZE = 25;
+      for (
+        let start = 0;
+        start < chunkRecords.length;
+        start += INSERT_BATCH_SIZE
+      ) {
+        const end = Math.min(chunkRecords.length, start + INSERT_BATCH_SIZE);
+        const batchValues: unknown[] = [];
+        const placeholders: string[] = [];
+
+        for (let i = start; i < end; i++) {
+          const rec = chunkRecords[i];
+          const vec = embeddings[i];
+          const baseIdx = batchValues.length;
+          if (vec && vec.length === EXPECTED_VECTOR_DIM) {
+            batchValues.push(
+              rec.content,
+              JSON.stringify(rec.metadata),
+              `[${vec.join(',')}]`,
+            );
+            placeholders.push(
+              `($${baseIdx + 1}, $${baseIdx + 2}::jsonb, $${baseIdx + 3}::vector)`,
+            );
+          } else {
+            batchValues.push(rec.content, JSON.stringify(rec.metadata));
+            placeholders.push(
+              `($${baseIdx + 1}, $${baseIdx + 2}::jsonb, NULL)`,
+            );
+          }
+        }
+
+        if (placeholders.length > 0) {
           await this.prisma.$executeRawUnsafe(
-            `INSERT INTO public.documents (content, metadata, embedding) VALUES ($1, $2::jsonb, $3::vector)`,
-            rec.content,
-            JSON.stringify(rec.metadata),
-            `[${vec.join(',')}]`,
-          );
-        } else {
-          await this.prisma.$executeRawUnsafe(
-            `INSERT INTO public.documents (content, metadata, embedding) VALUES ($1, $2::jsonb, NULL)`,
-            rec.content,
-            JSON.stringify(rec.metadata),
+            `INSERT INTO public.documents (content, metadata, embedding) VALUES ${placeholders.join(', ')}`,
+            ...batchValues,
           );
         }
       }

@@ -1024,7 +1024,7 @@ export class ChatRagService {
            WHERE metadata->>'documentId' = $1
               OR (metadata->>'courseId' = $2 AND metadata->>'fileName' = $3)
            ORDER BY COALESCE((metadata->'loc'->>'pageNumber')::int, 1) ASC, id ASC
-           LIMIT 200`,
+           LIMIT 600`,
           targetedDoc.id,
           targetedDoc.courseId,
           targetedDoc.fileName,
@@ -1165,7 +1165,7 @@ export class ChatRagService {
            WHERE metadata->>'documentId' = ANY($1::text[])
              AND metadata->>'source' = 'teacher_upload'
            ORDER BY COALESCE((metadata->'loc'->>'pageNumber')::int, 1) ASC, id ASC
-           LIMIT 120`,
+           LIMIT 400`,
           publishedDocIdArray,
         );
 

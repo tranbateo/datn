@@ -183,24 +183,46 @@ export class DocumentsController {
     }
 
     try {
-      // Kiểm tra nhanh lớp chữ có sẵn (< 300ms). Nếu là PDF scan ảnh, chạy AI OCR ở nền để không bao giờ timeout Netlify proxy!
+      // Kiểm tra nhanh lớp chữ có sẵn (< 300ms).
+      // Với PDF scan ảnh HOẶC sách/tài liệu lớn (> 8 trang hoặc > 12.000 ký tự), tự động xử lý ở nền để trả về < 1s và KHÔNG BAO GIỜ bị 504 Inactivity Timeout!
       const fastCheck = await this.documentsService.hasFastSelectableText(
         file.buffer,
       );
+      const totalExtractedChars = fastCheck.pages.reduce(
+        (sum, p) => sum + p.text.length,
+        0,
+      );
 
       if (fastCheck.pages.length === 0) {
-        void this.documentsService.processScannedDocumentInBackground(
+        void this.documentsService.processDocumentInBackground(
           file,
           courseId,
           doc.id,
         );
         return {
-          message: `Đã lưu tệp PDF gốc (${fastCheck.totalPages} trang). Hệ thống phát hiện đây là bản PDF scan ảnh và đang tự động chạy AI OCR đọc chữ ở nền (khoảng 10–15 giây) để Gia sư AI trả lời chính xác!`,
-          document: { ...doc, hasFile: true },
+          message: `Đã lưu tệp PDF gốc (${fastCheck.totalPages} trang). Hệ thống phát hiện đây là bản PDF scan ảnh và đang tự động chạy AI OCR ở nền để Gia sư AI trả lời chính xác!`,
+          document: { ...doc, status: 'Processing', hasFile: true },
           pages: fastCheck.totalPages,
           chunks: 0,
           hasSelectableText: false,
           ocrProcessing: true,
+        };
+      }
+
+      if (fastCheck.totalPages > 8 || totalExtractedChars > 12_000) {
+        void this.documentsService.processDocumentInBackground(
+          file,
+          courseId,
+          doc.id,
+          fastCheck,
+        );
+        return {
+          message: `Tải lên thành công tệp PDF (${fastCheck.totalPages} trang)! Hệ thống đang tách đoạn kiến thức cho Gia sư AI ở nền — trạng thái sẽ tự chuyển sang "Đã xuất bản" sau vài giây.`,
+          document: { ...doc, status: 'Processing', hasFile: true },
+          pages: fastCheck.totalPages,
+          chunks: 0,
+          hasSelectableText: true,
+          backgroundProcessing: true,
         };
       }
 
