@@ -24,6 +24,7 @@ import {
   sanitizeMathAndMarkdownText,
   splitExamAndAnswerSections,
   stripExamEndMarkers,
+  validateAndNormalizePdfBuffer,
 } from './pdf-ocr.util';
 
 describe('AiProviderAdapter (Qwen3-8B / Ollama & Gemini)', () => {
@@ -614,6 +615,23 @@ Bài toán $2x^2 - 7x + 3 = 0$ thuộc dạng phương trình bậc hai một �
       expect(cleanedQuestion).not.toContain('Trang 3');
       expect(cleanedQuestion).not.toContain('Phần III');
       expect(cleanedQuestion).not.toContain('Hãy viết câu trả lời');
+    });
+
+    it('validates PDF magic bytes within first 1024 bytes (BOM/preamble safe) and diagnoses disguised non-PDF files', () => {
+      const pdfWithBom = Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf, 0x20, 0x0a]),
+        Buffer.from('%PDF-1.7\n1 0 obj\n', 'ascii'),
+      ]);
+      const normalized = validateAndNormalizePdfBuffer(pdfWithBom);
+      expect(normalized.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+      const fakeDocx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+      expect(() => validateAndNormalizePdfBuffer(fakeDocx)).toThrow(/Word/i);
+
+      const fakeHtml = Buffer.from(
+        '<!DOCTYPE html><html><body>Login</body></html>',
+      );
+      expect(() => validateAndNormalizePdfBuffer(fakeHtml)).toThrow(/HTML/i);
     });
   });
 });

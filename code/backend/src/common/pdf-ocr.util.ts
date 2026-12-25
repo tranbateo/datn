@@ -9,6 +9,70 @@ const logger = new Logger('PdfOcrUtil');
 
 export const MAX_SCAN_OCR_PAGES = 16;
 
+/**
+ * Xác thực chữ ký magic bytes của file PDF theo chuẩn ISO 32000-1:
+ * - Chữ ký `%PDF-` có thể nằm trong 1024 byte đầu (hỗ trợ PDF có UTF-8 BOM, khoảng trắng hoặc preamble đầu file).
+ * - Nếu hợp lệ và offset > 0, tự cắt gọn phần byte rác đầu file để `pdf-parse` và trình duyệt đọc ổn định.
+ * - Nếu KHÔNG phải PDF thật (VD: đổi đuôi từ .docx, .doc, .jpg/.png hoặc tải nhầm trang HTML lỗi), trả thông báo rõ nguyên nhân.
+ */
+export function validateAndNormalizePdfBuffer(buffer?: Buffer | null): Buffer {
+  if (!buffer || buffer.length < 5) {
+    throw new BadRequestException(
+      'File PDF rỗng hoặc bị hỏng (dưới 5 byte). Vui lòng kiểm tra lại tệp trên máy tính.',
+    );
+  }
+
+  const headWindow = buffer.subarray(0, Math.min(buffer.length, 1024));
+  const pdfSigOffset = headWindow.indexOf('%PDF-');
+  if (pdfSigOffset !== -1) {
+    return pdfSigOffset === 0 ? buffer : buffer.subarray(pdfSigOffset);
+  }
+
+  // Chẩn đoán chính xác loại file thực tế để báo rõ cho giáo viên (vẫn giữ chặt bảo mật BR-DOC-001)
+  const b0 = buffer[0];
+  const b1 = buffer[1];
+  const b2 = buffer[2];
+  const b3 = buffer[3];
+
+  if (b0 === 0x50 && b1 === 0x4b && (b2 === 0x03 || b2 === 0x05)) {
+    throw new BadRequestException(
+      'File này thực chất là tài liệu Word (.docx) hoặc file nén (.zip) bị đổi đuôi sang .pdf. Vui lòng mở file bằng Word/Google Docs rồi chọn "Lưu dưới dạng (Save As) → PDF" để xuất file PDF chuẩn.',
+    );
+  }
+  if (b0 === 0xd0 && b1 === 0xcf && b2 === 0x11 && b3 === 0xe0) {
+    throw new BadRequestException(
+      'File này thực chất là file Word cũ (.doc) bị đổi đuôi sang .pdf. Vui lòng mở bằng Word và xuất sang định dạng PDF chuẩn.',
+    );
+  }
+  if (
+    (b0 === 0xff && b1 === 0xd8 && b2 === 0xff) ||
+    (b0 === 0x89 && b1 === 0x50 && b2 === 0x4e && b3 === 0x47)
+  ) {
+    throw new BadRequestException(
+      'File này thực chất là tệp hình ảnh (JPG/PNG) bị đổi đuôi sang .pdf. Vui lòng in ra PDF (Print → Save as PDF) để tạo file PDF chuẩn.',
+    );
+  }
+
+  const headAscii = headWindow
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .trimStart()
+    .toLowerCase();
+  if (
+    headAscii.startsWith('<!doctype html') ||
+    headAscii.startsWith('<html') ||
+    headAscii.startsWith('<?xml')
+  ) {
+    throw new BadRequestException(
+      'File tải về thực chất là trang web HTML (do lỗi tải từ website gốc), không phải tệp PDF thật. Vui lòng mở kiểm tra lại file trên máy tính trước khi tải lên.',
+    );
+  }
+
+  throw new BadRequestException(
+    'Chỉ chấp nhận định dạng file PDF chuẩn (không tìm thấy chữ ký %PDF- trong tệp). Vui lòng mở kiểm tra lại file trên máy hoặc dùng "Print → Save as PDF" để tạo lại file PDF chuẩn.',
+  );
+}
+
 const SUPERSCRIPT_CHAR_MAP: Record<string, string> = {
   '0': '⁰',
   '1': '¹',

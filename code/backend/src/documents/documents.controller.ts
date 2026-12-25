@@ -23,6 +23,7 @@ import { Role } from '@prisma/client';
 import { InjectQueue } from '@nestjs/bull';
 import type { Queue } from 'bull';
 import { DocumentsService } from './documents.service';
+import { validateAndNormalizePdfBuffer } from '../common/pdf-ocr.util';
 
 @Controller('documents')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -126,17 +127,14 @@ export class DocumentsController {
     const isPdf =
       file.mimetype === 'application/pdf' ||
       file.originalname.toLowerCase().endsWith('.pdf');
-    // BR-DOC-001 & Section 9: Verify PDF magic bytes (%PDF-) instead of trusting client MIME alone
-    const hasPdfMagicSignature =
-      file.buffer &&
-      file.buffer.length >= 5 &&
-      file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
-
-    if (!isPdf || !hasPdfMagicSignature) {
+    if (!isPdf) {
       throw new BadRequestException(
-        'Chỉ chấp nhận định dạng file PDF chuẩn (đã kiểm tra chữ ký MIME).',
+        'Chỉ chấp nhận định dạng file PDF chuẩn (.pdf).',
       );
     }
+    // BR-DOC-001 & Section 9: Verify PDF magic bytes (%PDF- within first 1024 bytes per ISO 32000-1)
+    const normalizedPdfBuffer = validateAndNormalizePdfBuffer(file.buffer);
+    file.buffer = normalizedPdfBuffer;
 
     // Fix Vietnamese UTF-8 filenames mangled as latin1 by multipart/multer
     const decodedUtf8 = Buffer.from(file.originalname, 'latin1').toString(

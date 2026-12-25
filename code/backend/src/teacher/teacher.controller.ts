@@ -28,6 +28,7 @@ import {
   AiBuildQuizDto,
 } from './dto/teacher.dto';
 import { QuizService } from '../quiz/quiz.service';
+import { validateAndNormalizePdfBuffer } from '../common/pdf-ocr.util';
 
 interface PdfQuizImportJob {
   id: string;
@@ -247,14 +248,11 @@ export class TeacherController {
     const isPdf =
       file.mimetype === 'application/pdf' ||
       file.originalname.toLowerCase().endsWith('.pdf');
-    const hasPdfMagic =
-      file.buffer.length >= 5 &&
-      file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
-    if (!isPdf || !hasPdfMagic) {
-      throw new BadRequestException(
-        'Chỉ chấp nhận file PDF chuẩn (đã kiểm tra chữ ký %PDF-).',
-      );
+    if (!isPdf) {
+      throw new BadRequestException('Chỉ chấp nhận file PDF chuẩn (.pdf).');
     }
+    const normalizedPdfBuffer = validateAndNormalizePdfBuffer(file.buffer);
+    file.buffer = normalizedPdfBuffer;
 
     const decodedUtf8 = Buffer.from(file.originalname, 'latin1').toString(
       'utf8',
